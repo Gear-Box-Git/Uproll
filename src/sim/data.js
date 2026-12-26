@@ -13,6 +13,7 @@ export const BRACE_REST = 0.9;
 export const BRACE_TAKES = 1 / 3;
 export const PERFECT = 0.25;
 export const PATCH_COST = 3;
+export const PATCH_REST = 6;      // seconds between patches while a rival is about
 export const CLAIM_TIME = 6;
 
 export const PLAYER = {
@@ -39,7 +40,7 @@ export const CAPTAINS = {
 };
 
 export const BOSS = {
-  name: 'Madame Largo', kind: 'nocturne', len: 48, beam: 11, speed: 5.6, turn: 10 * DEG, guns: 10, reload: 5, dmg: 0.95,
+  name: 'Madame Largo', kind: 'nocturne', len: 48, beam: 11, speed: 5.6, turn: 10 * DEG, guns: 10, reload: 5, dmg: 0.6,
   hull: 70, sails: 30, gunHp: 34, planks: 60, part: null, plank: 'nocturne', dist: 44, lean: 0.06, boss: true, scale: 4,
   sizeUp: 'Her keys fire in order. Listen, weave, and brace for the last notes.',
 };

@@ -18,7 +18,7 @@ export class Stage {
     this.r = renderer; this.opts = opts; this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.5, 5200);
     this.sea = new SeaView(); this.scene.add(this.sea.mesh); this.sky = new Sky(this.scene); this.fx = new Fx(this.scene); this.views = new Map(); this.wakes = new Map();
     this.light = lighthouse(); this.scene.add(this.light); this.isles = []; for (let i = 0; i < 6; i++) { const m = island(20 + i * 7, 1 + (i % 3) * 0.35); m.castShadow = false; this.scene.add(m); this.isles.push({ m, x: 0, z: 0, y: 0, new: true }); }
-    this.look = { yaw: 0, pitch: 0, free: 0 }; this.shake = 0; this.eye = V(0, 20, -30); this.at = V(0, 4, 10); this.bell = 0; this.lookT = 0; this.duckCam = 0; this.mood = null; this.lookNow = 0; this.murk = 0; this.setQuality();
+    this.look = { yaw: 0, pitch: 0, free: 0 }; this.shake = 0; this.eye = V(0, 20, -30); this.at = V(0, 4, 10); this.bell = 0; this.lookT = 0; this.duckCam = 0; this.mood = null; this.lookNow = 0; this.murk = 0; this.shove = { x: 0, z: 0, k: 0 }; this.setQuality();
   }
   setQuality() { const q = this.opts.quality; const s = q === 'low' ? 1024 : q === 'medium' ? 2048 : 4096; const sh = this.sky.sun.shadow; if (sh.mapSize.x !== s) { sh.mapSize.set(s, s); sh.map?.dispose(); sh.map = null; } }
   resize(w, h, dpr) { this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.fov = this.cam.fov = w / h < 1.4 ? 60 : 52; this.cam.updateProjectionMatrix(); }
@@ -40,13 +40,18 @@ export class Stage {
     if (e.type === 'fire') {
       if (!v) return; const out = portDir(e.ship.heading), dir = { x: out.x * e.side, z: out.z * e.side }; v.kick[e.side] = 1; const n = e.big ? 1 : e.n;
       for (let i = 0; i < n; i++) { const idx = e.big ? 2 : Math.round(i * (v.guns[e.side].length - 1) / Math.max(1, n - 1)); const go = () => { const m = v.muzzle(e.side, idx); fx.flash(m, dir, e.big ? 2.6 : 1.25); fx.smoke(m, dir, e.big ? 12 : 5, e.big ? 1.7 : 1, e.ship.kind === 'hush' ? '#dfe6f0' : null); }; if (i === 0) go(); else fx.later(i * 0.055, go); }
-      if (e.ship === p) this.shake = Math.max(this.shake, e.big ? 0.9 : 0.5);
+      v.swingV = (v.swingV || 0) + e.side * (e.big ? 0.75 : 0.5);
+      if (e.ship !== p) return;
+      // Our guns fire away from the camera, so the smoke climbs over the rail where it can be seen, and the view is shoved back.
+      this.shake = Math.max(this.shake, e.big ? 0.85 : 0.45); this.shove.x = -dir.x; this.shove.z = -dir.z; this.shove.k = e.big ? 2.2 : 1.3;
+      for (let i = 0; i < 5; i++) fx.later(i * 0.055, () => { const m = v.muzzle(e.side, i); for (let j = 0; j < 2; j++) fx.puffUp({ x: m.x + dir.x * (0.6 + j), y: m.y + 1 + j * 1.4, z: m.z + dir.z * (0.6 + j) }, e.big ? 2.3 : 1.8, j ? '#fdf3de' : '#ffd6b8', 7 + j * 3, 0.6); });
     } else if (e.type === 'note') { if (!v) return; const m = v.muzzle(e.side, e.key), out = portDir(e.ship.heading), dir = { x: out.x * e.side, z: out.z * e.side }; v.play(e.side, e.key); fx.flash(m, dir, 2); fx.smoke(m, dir, 5, 1.25, '#dfe0ff'); }
     else if (e.type === 'splash') { fx.splash({ x: e.x, y: w.sea.height(e.x, e.z) * this.calm, z: e.z }, e.big ? 1.7 : 1.05); }
     else if (e.type === 'hit') {
       const mine = e.ship === p; const k = e.ship.def.plank || 'own'; const cl = e.zone === 'sails' ? (mine ? [C.saffron, '#c98f22', C.brown] : { snipe: [C.purpleL, C.purple, C.mast], kettle: [C.kettle, C.navy, C.kettleD], comb: [C.pink, C.mint, '#fff'], hush: [C.fogL, C.fog, C.fogD], bakery: [C.cream, C.redL, C.brown], nocturne: [C.wine, C.gold, '#7f1f30'] }[e.ship.kind]) : e.zone === 'guns' ? [C.navy, C.navyL, PLANKS[k][0]] : PLANKS[k];
       if (e.soft) { fx.spray({ x: e.x, y: 1.6, z: e.z }, { x: 0, z: 0 }, 8); } else { fx.hit({ x: e.x, y: e.y, z: e.z }, e.zone, cl, e.big ? 2 : mine ? 1.1 : 1.15); if (e.zone === 'hull') fx.splash({ x: e.x, y: w.sea.height(e.x, e.z) * this.calm - 0.4, z: e.z }, 0.7); }
-      if (mine) this.shake = Math.max(this.shake, e.braced ? 0.35 : 0.8);
+      if (v && e.from) { const pd = portDir(e.ship.heading), sd = Math.sign((e.from.x - e.ship.x) * pd.x + (e.from.z - e.ship.z) * pd.z) || 1; v.swingV = clamp((v.swingV || 0) + sd * (e.zone === 'sails' ? 0.2 : 0.12) * (e.braced ? 0.4 : 1) * (e.ship.def.boss ? 0.2 : 1), -0.9, 0.9); }
+      if (mine) this.shake = Math.max(this.shake, e.soft ? 0.3 : e.braced ? 0.3 : 0.75);
     } else if (e.type === 'stun') { for (let i = 0; i < 26; i++) fx.later(i * 0.12, () => { const s = e.ship; fx.puffUp({ x: s.x + (Math.random() - 0.5) * 5, y: 6 + w.sea.height(s.x, s.z), z: s.z + (Math.random() - 0.5) * 6 }, 2, '#ffffff', 7, 1); }); }
     else if (e.type === 'bounce') { fx.ring(e, '#ffe45c', 1.2); this.shake = Math.max(this.shake, 0.5); }
     else if (e.type === 'clang') fx.ring(e, '#ffd9a4', 0.5);
@@ -66,7 +71,7 @@ export class Stage {
     const w = this.world, p = w.player, sea = w.sea, calm = this.calm; this.t = (this.t || 0) + dt; const fx = this.fx;
     for (const s of w.ships) {
       if (s.state === 'gone') continue; const v = this.view(s); if (s.kind === 'nocturne') s.keys = liveKeys(s);
-      v.update(s, sea, dt, calm); v.syncWounds(s.holes); const fade = s.def.fog ? s.reveal : 1; s.foam = s.sink > 0 ? Math.max(0, 1 - s.sink * 1.3) : s.def.fog ? smoothFoam(fade) : 1; if (s.def.fog) v.setFade(Math.max(0.0, fade));
+      v.update(s, sea, dt, calm); this.swing(v, dt); v.syncWounds(s.holes); const fade = s.def.fog ? s.reveal : 1; s.foam = s.sink > 0 ? Math.max(0, 1 - s.sink * 1.3) : s.def.fog ? smoothFoam(fade) : 1; if (s.def.fog) v.setFade(Math.max(0.0, fade));
       this.wakes.get(s.id).update(s, sea, calm, this.sea.u.uFoam.value, s.def.fog ? smoothFoam(fade) : 1);
       // living details: smoke, leaks, bow spray, tells
       if (v.smokeAt && s.sink <= 0 && Math.random() < dt * (s.kind === 'kettle' ? 5 : 1.6)) fx.puffUp(v.body.localToWorld(v.smokeAt.clone()), s.kind === 'kettle' ? 1.5 : 0.6, '#fbf1e2', s.kind === 'kettle' ? 3.6 : 2, s.kind === 'kettle' ? 1.7 : 1);
@@ -92,6 +97,11 @@ export class Stage {
     this.sea.update(sea, p, [...w.ships].filter((s) => s.state !== 'gone'), calm, dt); this.camera(dt, w, voyage); fx.update(dt, this.cam, sea, calm);
     const boss = w.ships.find((s) => s.def.boss); this.sky.update(this.cam.position, { x: p.x + Math.sin(this.lookNow) * 22, z: p.z + Math.cos(this.lookNow) * 22 }, dt, boss ? Math.atan2(boss.x - p.x, boss.z - p.z) : 0.6); this.snap = false;
   }
+  /** Guns and hits rock a ship on top of its roll. Only for show: the dial never feels it. */
+  swing(v, dt) {
+    let a = v.swingA || 0, u = v.swingV || 0; if (!a && !u) return; const n = Math.ceil(dt / 0.02); for (let i = 0; i < n; i++) { u += (-70 * a - 7 * u) * dt / n; a += u * dt / n; }
+    if (Math.abs(a) + Math.abs(u) < 1e-4) a = u = 0; v.swingA = a; v.swingV = u; v.body.rotation.z += a * this.calm;
+  }
   ropes(w, fx, dt) {
     const c = w.claim, a = this.views.get(w.player.id), b = this.views.get(c.ship.id); if (!a || !b) return; this.ropeT = Math.min(1, (this.ropeT || 0) + dt * 1.6); const boss = c.ship.def.boss; const pts = [0.3, 0.45, 0.62, 0.74]; const pd = portDir(w.player.heading), sA = Math.sign((c.ship.x - w.player.x) * pd.x + (c.ship.z - w.player.z) * pd.z) || 1, bd = portDir(c.ship.heading), sB = -Math.sign((c.ship.x - w.player.x) * bd.x + (c.ship.z - w.player.z) * bd.z) || 1;
     const clothes = PLANKS[c.ship.def.plank]; pts.forEach((u, i) => {
@@ -112,16 +122,16 @@ export class Stage {
     const ease = (key, to, rate) => { this[key] = this.snap ? to : damp(this[key] ?? to, to, rate, dt); return this[key]; };
     const far = ease('farK', clamp(foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 60, 24, 90), 1.6), claim = ease('claimK', w.claim ? 1 : 0, 1.6), boss = ease('bossK', foes.some((s) => s.def.boss) ? 1 : 0, 1), busy = ease('busyK', voyage?.phase === 'fight' ? 1 : 0, 1.5);
     this.duckCam = damp(this.duckCam, p.brace > 0 ? 1 : 0, p.brace > 0 ? 11 : 4, dt);
-    const dist = 30 + claim * 9 + boss * 5 - this.duckCam * 4, rig = lerp(8.2, 9.4, Math.abs(Math.sin(2 * rel))) + (Math.sin(rel) < 0 ? 2 * sw : 0);
+    const dist = 30 + claim * 9 + boss * 5 - this.duckCam * 4, rig = lerp(8.2, 9.4, Math.abs(Math.sin(2 * rel))) + (Math.sin(rel) < 0 ? 4.5 * sw : 0);
     const shift = -lerp(5, Math.min(26, rig * (1 + dist / far) + 0.5), busy) * (1 - claim * 0.6);
     // climb over any other ship that gets between the camera and ours
-    let block = 0; for (const s of foes) { const x = s.x - p.x, z = s.z - p.z, back = -(x * d.x + z * d.z), off = Math.abs(x * right.x + z * right.z - shift * clamp(back / dist, 0, 1)); if (s !== w.claim?.ship) block = Math.max(block, smooth(4, 14, back) * (1 - smooth(9, 17, off)) * (1 - smooth(dist + 6, dist + 20, back))); }
-    const h = 13 + claim * 7 + boss * 3 - this.duckCam * 2.6 + ease('liftK', block, 2.5) * 11, py = w.sea.height(p.x, p.z) * this.calm * 0.55;
+    let block = 0; for (const s of foes) { const x = s.x - p.x, z = s.z - p.z, back = -(x * d.x + z * d.z), off = Math.abs(x * right.x + z * right.z - shift * clamp(back / dist, 0, 1)); if (s !== w.claim?.ship) block = Math.max(block, smooth(4, 14, back) * (1 - smooth(12, 22, off)) * (1 - smooth(dist + 8, dist + 22, back))); }
+    const h = 13 + claim * 7 + boss * 3 - this.duckCam * 2.6 + ease('liftK', block, 3.5) * 17, py = w.sea.height(p.x, p.z) * this.calm * clamp(1 - 1.3 / w.sea.maxAmp, 0.5, 0.9); // big seas lift the camera too, or our ship sinks out of the frame
     const ex = p.x - d.x * dist + right.x * shift, ez = p.z - d.z * dist + right.z * shift, ey = Math.max(py + h - k.pitch * 16, w.sea.height(ex, ez) * this.calm + 3.5);
     // look between our ship and the rival, a little nearer the rival
     const aim = Math.atan2(-shift, dist) * lerp(0.62, 0.42, busy) + Math.atan2(-shift, dist + far) * 0.4 * busy, a = k.yaw - aim * (1 - claim * 0.3), L = dist + 34;
-    const E = V(ex, ey, ez), A = V(ex + Math.sin(a) * L, py + 4.4 + k.pitch * 22 - claim * 4, ez + Math.cos(a) * L);
-    if (this.snap) { this.eye.copy(E); this.at.copy(A); } const r = 1 - Math.exp(-9 * dt); this.eye.lerp(E, r); this.at.lerp(A, r); this.shake = Math.max(0, this.shake - dt * 2.6); const s = this.opts.shake === false ? 0 : this.shake * this.shake * 0.55; this.cam.position.set(this.eye.x + Math.sin(this.t * 61) * s, this.eye.y + Math.sin(this.t * 73) * s, this.eye.z + Math.cos(this.t * 67) * s); this.cam.lookAt(this.at);
+    const E = V(ex, ey, ez), A = V(ex + Math.sin(a) * L, py + 3 + boss * 3 + k.pitch * 22 - claim * 7, ez + Math.cos(a) * L);
+    if (this.snap) { this.eye.copy(E); this.at.copy(A); } const r = 1 - Math.exp(-9 * dt); this.eye.lerp(E, r); this.at.lerp(A, r); this.shake = Math.max(0, this.shake - dt * 2.6); const s = this.opts.shake === false ? 0 : this.shake * this.shake * 0.55; const q = this.shove; q.k = damp(q.k, 0, 7, dt); const b = this.opts.shake === false ? 0 : q.k; this.cam.position.set(this.eye.x + q.x * b + Math.sin(this.t * 61) * s, this.eye.y + Math.sin(this.t * 73) * s, this.eye.z + q.z * b + Math.cos(this.t * 67) * s); this.cam.lookAt(this.at);
     const fov = this.fov - busy * (1 - claim) * 5; if (Math.abs(fov - this.cam.fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
   }
   render() { this.r.render(this.scene, this.cam); }

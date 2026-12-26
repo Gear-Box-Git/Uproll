@@ -46,12 +46,15 @@ class Game {
     const d = this.demo, w = d.world; w.player.steer = Math.sin(w.t * 0.1) * 0.12; w.step(dt); w.drain(); this.stage.look.yaw = w.player.heading; const L = d.light, p = w.player; const lx = L.x - p.x, lz = L.z - p.z, q = 250 / Math.hypot(lx, lz); L.x = p.x + lx * q; L.z = p.z + lz * q; this.stage.update(dt, d);
     const a = p.heading + 2.35 + Math.sin(w.t * 0.07) * 0.35, c = this.stage.cam, r = 32; c.position.set(p.x + Math.sin(a) * r, 8.5, p.z + Math.cos(a) * r); const rx = Math.cos(a) * -11, rz = Math.sin(a) * 11; c.lookAt(p.x + rx, 7.5, p.z + rz); this.audio.seaState(0.5, 4); this.audio.conduct(w.sea.rollPhase(p) / TAU, 1 / w.sea.def.period, 0, dt); if (draw) this.stage.render();
   }
+  /** Eases the view round: no jerk when it starts, never faster than max. */
+  swing(v, max, dt) { this.swingV = damp(this.swingV || 0, clamp(v, -max, max), 7, dt); return this.swingV * dt; }
   sea(dt, i, draw) {
     const v = this.voyage, w = v.world, p = w.player, S = this.settings; w.gentle = (S.easy ? 0.5 : 1) * (w.tutor ? 0.55 : 1);
     // looking
     const L = this.stage.look; this.idle = Math.abs(i.lx) + Math.abs(i.ly) > 0.0012 ? 0 : this.idle + dt; L.yaw += i.lx; L.pitch = clamp(L.pitch + i.ly * 0.6, -0.35, 0.4); if (i.lookPort || i.lookStar) { this.snapSide = i.lookPort ? 1 : -1; this.snapT = 2.6; this.idle = 9; }
+    if (this.idle <= 1.5 || this.snapT > 0) this.swingV = 0;
     if (this.snapT > 0) { this.snapT -= dt; const want = p.heading + this.snapSide * 1.42; L.yaw += angDiff(L.yaw, want) * (1 - Math.exp(-6 * dt)); } else if (S.autolook && this.idle > 1.5) {
-      let want = p.heading, rate = 1.7; const foes = (v.phase === 'choice' ? [] : w.live()).filter((s) => dist2d(s, p) < 135 && s.reveal > 0.02); if (w.claim) { want = Math.atan2(p.x - w.claim.ship.x, p.z - w.claim.ship.z) + 0.35; rate = 1.3; } else if (foes.length) { const score = (s) => dist2d(s, p) + (s === this.eyeOn ? -14 : 0) + (s.tell ? -18 : 0) + (s.state === 'crippled' && foes.length > 1 ? 40 : 0); const t = foes.sort((a, b) => score(a) - score(b))[0]; this.eyeOn = t; want = Math.atan2(t.x - p.x, t.z - p.z); rate = 2.6; } L.yaw += angDiff(L.yaw, want) * (1 - Math.exp(-rate * dt)); L.pitch = damp(L.pitch, 0, 1, dt);
+      let want = p.heading, rate = 1.7; const foes = (v.phase === 'choice' ? [] : w.live()).filter((s) => dist2d(s, p) < 135 && s.reveal > 0.02); if (w.claim) { want = Math.atan2(p.x - w.claim.ship.x, p.z - w.claim.ship.z) + 0.35; rate = 1.3; } else if (foes.length) { const score = (s) => dist2d(s, p) + (s === this.eyeOn ? -22 : 0) + (s.tell ? -14 : 0) + (s.state === 'crippled' && foes.length > 1 ? 40 : 0); const t = foes.sort((a, b) => score(a) - score(b))[0]; this.eyeOn = t; want = Math.atan2(t.x - p.x, t.z - p.z); rate = 2.6; } L.yaw += this.swing(angDiff(L.yaw, want) * rate, w.claim ? 1.5 : 2.3, dt); L.pitch = damp(L.pitch, 0, 1, dt);
     }
     const rel = angDiff(p.heading, L.yaw); if (Math.abs(Math.sin(rel)) > 0.12) { if (!w.claim) this.side = rel > 0 ? 1 : -1; } w.lookSide = this.side;
     // orders

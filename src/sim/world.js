@@ -2,7 +2,7 @@
 // so the balance tests in tools/ can sail hundreds of fights in seconds.
 import { clamp, lerp, damp, smooth, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
 import { Sea } from './waves.js';
-import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, CLAIM_TIME } from './data.js';
+import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
 import { think } from './ai.js';
 
 let nextId = 1;
@@ -233,10 +233,12 @@ export class World {
   }
   addPlanks(kind, n) { this.hold[kind] = (this.hold[kind] || 0) + n; }
   takePlanks(n) { for (const k of Object.keys(this.hold)) { const g = Math.min(n, this.hold[k]); this.hold[k] -= g; n -= g; if (!this.hold[k]) delete this.hold[k]; if (n <= 0) return true; } return n <= 0; }
-  canPatch() { const p = this.player; return p.state === 'fight' && p.hull < p.maxHull - 0.2 && this.holdTotal() >= PATCH_COST; }
+  canPatch() { const p = this.player; return this.t >= (p.patchT || 0) && p.state === 'fight' && p.hull < p.maxHull - 0.2 && this.holdTotal() >= PATCH_COST; }
   patch() {
     const p = this.player; if (p.hull >= p.maxHull - 0.2) { this.emit('nopatch', { why: 'sound' }); return false; }
     if (this.holdTotal() < PATCH_COST) { this.emit('nopatch', { why: 'planks' }); return false; }
+    if (this.t < (p.patchT || 0)) { this.emit('nopatch', { why: 'busy' }); return false; }
+    if (this.rivals().length) p.patchT = this.t + PATCH_REST; // the crew needs a moment between holes in a fight
     this.takePlanks(PATCH_COST); p.hull = Math.min(p.maxHull, p.hull + 1.5); p.holes.pop();
     if (p.hull >= p.maxHull - 0.2) p.holes = [];
     this.emit('patch', { ship: p }); return true;

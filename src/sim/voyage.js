@@ -85,7 +85,7 @@ export class Voyage {
       const live = w.live();
       for (const s of live) {
         const d = dist2d(s, p);
-        s.farT = d > (s.state === 'crippled' ? (w.rivals().length ? 1e9 : 150) : 165) ? (s.farT || 0) + dt : 0;
+        s.farT = d > (s.state === 'crippled' ? (w.rivals().length ? 1e9 : 150) : s.ai.run ? 125 : 165) ? (s.farT || 0) + dt : 0;
         if (s.farT > 3) { s.state = 'gone'; w.emit('escaped', { ship: s, was: s.sails <= 0 && s.guns <= 0 }); }
       }
       // Hauling is noisy. Out in richer water it can bring company.
