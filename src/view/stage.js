@@ -123,7 +123,7 @@ export class Stage {
     const far = ease('farK', clamp(foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 60, 24, 90), 1.6), claim = ease('claimK', w.claim ? 1 : 0, 1.6), boss = ease('bossK', foes.some((s) => s.def.boss) ? 1 : 0, 1), busy = ease('busyK', voyage?.phase === 'fight' ? 1 : 0, 1.5);
     this.duckCam = damp(this.duckCam, p.brace > 0 ? 1 : 0, p.brace > 0 ? 11 : 4, dt);
     const dist = 30 + claim * 9 + boss * 5 - this.duckCam * 4, rig = lerp(8.2, 9.4, Math.abs(Math.sin(2 * rel))) + (Math.sin(rel) < 0 ? 4.5 * sw : 0);
-    const shift = -lerp(5, Math.min(26, rig * (1 + dist / far) + 0.5), busy) * (1 - claim * 0.6);
+    const shift = -lerp(8.5, Math.min(26, rig * (1 + dist / far) + 0.5), busy) * (1 - claim * 0.6);
     // climb over any other ship that gets between the camera and ours
     let block = 0; for (const s of foes) { const x = s.x - p.x, z = s.z - p.z, back = -(x * d.x + z * d.z), off = Math.abs(x * right.x + z * right.z - shift * clamp(back / dist, 0, 1)); if (s !== w.claim?.ship) block = Math.max(block, smooth(4, 14, back) * (1 - smooth(12, 22, off)) * (1 - smooth(dist + 8, dist + 22, back))); }
     const h = 13 + claim * 7 + boss * 3 - this.duckCam * 2.6 + ease('liftK', block, 3.5) * 17, py = w.sea.height(p.x, p.z) * this.calm * clamp(1 - 1.3 / w.sea.maxAmp, 0.5, 0.9); // big seas lift the camera too, or our ship sinks out of the frame

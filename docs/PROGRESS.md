@@ -7,3 +7,10 @@
 
 ## 2. Pictures
 - Sea, sky, ships and effects are all built in code. First screenshots sat close to the concept, but shade tones were too dark and shadows were striped. Both fixed.
+
+## 3. Feel
+- A second robot captain (`human` in `tools/bot.mjs`) sees late, steers with keys, fires late and forgets to brace. All tuning now uses it: `tools/dance.mjs` measures the rhythm of a fight, `tools/voyages.mjs` sails whole voyages with likely kit.
+- The camera sits over the left shoulder. Our ship is always on the right and the rival always clear on the left, checked at every bearing with `tools/bearings.mjs`. `tools/reel.mjs` lays frames out in order.
+- Rivals steer clear of us, take turns to fire, go about if nobody's guns have borne for five seconds, and hurry back if they fall behind. A Snipe only bolts when left alone.
+- Ropes swing our ship out before drawing it in, at a gentle speed. Before, it could cut through the prize.
+- Going home in the middle of a fight takes a long, steady run at the light. Robots kept leaving captains by accident.
