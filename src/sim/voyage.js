@@ -87,7 +87,7 @@ export class Voyage {
       }
       // Hauling is noisy. Out in richer water it can bring company.
       if (w.claim && this.leg >= 1 && !this.noise && !w.claim.ship.def.boss && w.claim.t > 0.6) { this.noise = true; if (w.r() < 0.3) { const a = p.heading + Math.PI * w.r.range(0.7, 1.3); const s = w.spawn('snipe', p.x + Math.sin(a) * 120, p.z + Math.cos(a) * 120, a + Math.PI, { leg: this.leg }); s.reload[1] = s.reload[-1] = 1.5; w.emit('intruder', { ship: s }); } }
-      if (!w.live().length && !w.claim) { this.calm = (this.calm || 0) + dt; if (this.calm > (w.floats.length ? 3.2 : 1.6)) { this.calm = 0; this.closeFight(); } } else this.calm = 0;
+      if (!w.live().length && !w.claim) { this.calm = (this.calm || 0) + dt; if (this.calm > (w.floats.some((f) => dist2d(f, p) < 90) ? 20 : 1.6)) { this.calm = 0; this.closeFight(); } } else this.calm = 0;
     }
     if (p.state === 'sunk' && p.stateT > 3.6 && !this.done) this.finish('lost');
   }

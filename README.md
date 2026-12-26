@@ -28,6 +28,8 @@ Left alone, the view follows the nearest rival. Keys can be changed in Settings.
 ## Test
 - `npm test`: rules, saves, and full voyages through every water.
 - `npm run duel`, `npm run campaign`: robot captains, for tuning fights and the economy.
+- `node tools/build.mjs --dev`, then `node tools/menus.mjs`: works every menu with mouse, keyboard and a pretend controller, and checks the layout at eight window sizes.
+- `node tools/newcomer.mjs good` (or `sinker`, `runaway`, `idle`, `nobrace`, `pad`...): plays the first voyage with real key presses and prints every lesson the game gives.
 - `node tools/build.mjs --dev`, then `node tools/voyage-shots.mjs` or `node tools/scenes.mjs a`: play the real game in headless Chrome and save pictures to `shots/`.
 
 See `docs/PROGRESS.md` and `docs/DECISIONS.md`.
