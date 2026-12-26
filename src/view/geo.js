@@ -45,19 +45,19 @@ export function hullForm({ len, beam, depth = 1.5, rail = 2.5, sheerBow = 1.6, s
   };
 }
 /** Planked hull with rail, bulwark and deck. colourAt(row, plankIndex, side) picks each plank. */
-export function buildHull(kit, form, { rows = 7, stations = 26, colourAt, seam = '#6b3a2c', seamH = 0.07, rail = '#f7ead0', railW = 0.42, railH = 0.34, deck = '#dba163', deckDrop = 0.95, inner = null, plankLen = 3, transom = null, deckV = null }) {
-  const T = []; const P = (side, u, v, inset = 0) => { const [w, y, z] = form(u, v); return [side * Math.max(0, w - inset), y, z]; };
+export function buildHull(kit, form, { rows = 7, stations = 26, colourAt, seam = '#6b3a2c', seamH = 0.07, rail = '#f7ead0', railW = 0.42, railH = 0.34, deck = '#dba163', deckDrop = 0.95, inner = null, plankLen = 3, transom = null, deckV = null, vs: V = null, even = () => false }) {
+  V ??= Array.from({ length: rows + 1 }, (_, i) => i / rows); const T = []; const P = (side, u, v, inset = 0) => { const [w, y, z] = form(u, v); return [side * Math.max(0, w - inset), y, z]; };
   const face = (side, a, b, c, d, col) => { if (side < 0) T.push([a, b, c, col], [a, c, d, col]); else T.push([a, c, b, col], [a, d, c, col]); };
   let id = 0; for (const side of [1, -1]) for (let r = 0; r < rows; r++) {
-    const v0 = r / rows, v1 = (r + 1) / rows; const vs = v0 + seamH / 4.2; let next = (r * 7) % plankLen, col = colourAt(r, id++, side);
+    const v0 = V[r], v1 = V[r + 1]; const vs = v0 + seamH / 4.2; let next = (r * 7) % plankLen, col = colourAt(r, id++, side);
     for (let i = 0; i < stations; i++) {
-      if (i >= next && i > 0) { col = colourAt(r, id++, side); next = i + plankLen + ((r * 5 + i * 3) % 3) - 1; }
+      if (i >= next && i > 0) { col = colourAt(r, id++, side); next = even(r) ? i + 1 : i + plankLen + ((r * 5 + i * 3) % 3) - 1; }
       const u0 = i / stations, u1 = (i + 1) / stations;
       face(side, P(side, u0, vs), P(side, u1, vs), P(side, u1, v1), P(side, u0, v1), col);
       if (seam) face(side, P(side, u0, v0), P(side, u1, v0), P(side, u1, vs), P(side, u0, vs), seam);
     }
   }
-  for (let r = 0; r < rows; r++) { const v0 = r / rows, v1 = (r + 1) / rows; const c = transom || colourAt(r, 90 + r, 1); const a = P(1, 0, v0), b = P(1, 0, v1), cc = P(-1, 0, v1), d = P(-1, 0, v0); T.push([a, d, cc, c], [a, cc, b, c]); }
+  for (let r = 0; r < rows; r++) { const v0 = V[r], v1 = V[r + 1]; const c = transom || colourAt(r, 90 + r, 1); const a = P(1, 0, v0), b = P(1, 0, v1), cc = P(-1, 0, v1), d = P(-1, 0, v0); T.push([a, d, cc, c], [a, cc, b, c]); }
   const dv = (u) => { const y1 = form(u, 1)[1], y0 = form(u, 0)[1]; return deckV ?? 1 - deckDrop / (y1 - y0); };
   const deckPt = (s, u) => { const v = dv(u), [w, y, z] = form(u, v); return [s * Math.max(0, w - 0.2), y, z]; };
   for (let i = 0; i < stations; i++) {
@@ -72,5 +72,5 @@ export function buildHull(kit, form, { rows = 7, stations = 26, colourAt, seam =
   }
   const [w0, y0, z0] = form(0, 1); kit.tris(T); kit.box(w0 * 2 + railW * 0.7, railH, railW, rail, { p: [0, y0 + railH / 2, z0] });
   const [, yb, zb] = form(1, 1); kit.box(railW, railH * 1.25, railW * 1.5, rail, { p: [0, yb + railH * 0.6, zb - 0.1] });
-  return { deckY: (u) => { const v = dv(u); return form(u, v)[1]; } };
+  return { deckY: (u) => { const v = dv(u); return form(u, v)[1]; }, deckHalf: (u) => Math.max(0, form(u, dv(u))[0] - 0.2) };
 }

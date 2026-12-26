@@ -1,9 +1,11 @@
 // Flat two-tone cel shading: a lit tone and one shade tone, never anything between.
 import * as THREE from 'three';
 
-const ramp = new Uint8Array(32 * 4); for (let i = 0; i < 32; i++) { const v = i < 17 ? 0 : 255; ramp.set([v, v, v, 255], i * 4); }
+const ramp = new Uint8Array(32 * 4); for (let i = 0; i < 32; i++) { const v = i < 20 ? 0 : 255; ramp.set([v, v, v, 255], i * 4); }
 export const gradientMap = new THREE.DataTexture(ramp, 32, 1); gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter; gradientMap.needsUpdate = true;
 
+// Cast shadows use the same two tones, so squeeze their soft edge down to a clean line.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap.*(?= : 1\.0;)/, (m) => `smoothstep( 0.35, 0.65, ${m} )`);
 export const toon = (o = {}) => new THREE.MeshToonMaterial({ gradientMap, vertexColors: true, ...o });
 /** Everything built with vertex colours can share this one material. */
 export const shared = toon();
