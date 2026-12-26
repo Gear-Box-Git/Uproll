@@ -1,7 +1,7 @@
 // Ties it together: one loop, four places to be (title, sea, harbour, paused).
 import * as THREE from 'three';
 import { Stage, makeRenderer } from './view/stage.js'; import { Harbour } from './view/harbour.js'; import { Hud } from './ui/hud.js'; import { Menus } from './ui/menus.js'; import { Tutor } from './tutor.js'; import { Input } from './input.js'; import { Audio } from './audio/audio.js';
-import { Voyage } from './sim/voyage.js'; import { World } from './sim/world.js'; import { newProfile } from './sim/profile.js'; import { WATERINFO, PARTS, OPEN } from './sim/data.js'; import { angDiff, clamp, damp, dist2d, TAU } from './sim/util.js';
+import { Voyage } from './sim/voyage.js'; import { World } from './sim/world.js'; import { newProfile } from './sim/profile.js'; import { WATERINFO, PARTS, OPEN } from './sim/data.js'; import { angDiff, clamp, damp, dist2d } from './sim/util.js';
 import * as store from './store.js';
 
 const STEP = 1 / 60, KEYNOTES = [60, 62, 63, 65, 67, 68, 71, 72, 74, 75];
@@ -40,11 +40,11 @@ class Game {
   perf(dt) { if (document.hidden) return; this.slowAvg += (dt - this.slowAvg) * 0.03; this.perfT = (this.perfT || 0) + dt; if (this.perfT < 2.5) return; this.perfT = 0; if (this.slowAvg > 1 / 47 && this.scale > 0.55) { this.scale = Math.max(0.55, this.scale * 0.86); this.resize(); } else if (this.slowAvg < 1 / 57 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.06); this.resize(); } }
   tick(dt, draw = true) {
     const i = this.input.poll(dt); if (this.mode !== 'sea') this.menus.nav(i.menu); else if (i.pause && !this.busy) { this.pause(); return; }
-    if (this.mode === 'sea') this.sea(dt, i, draw); else if (this.mode === 'title') this.titleScene(dt, draw); else if (this.mode === 'harbour') { this.harbour.update(dt); this.audio.seaState(0.2, 0); this.audio.conduct(performance.now() / 1000 / 5.4 % 1e6, 1 / 5.4, 0, dt); if (draw) this.harbour.render(); } else if (draw) this.stage.render();
+    if (this.mode === 'sea') this.sea(dt, i, draw); else if (this.mode === 'title') this.titleScene(dt, draw); else if (this.mode === 'harbour') { this.harbour.update(dt); this.audio.seaState(0.2, 0); this.audio.conduct(null, 1, 0, dt); if (draw) this.harbour.render(); } else { this.audio.conduct(null, 1, 0, dt); if (draw) this.stage.render(); }
   }
   titleScene(dt, draw) {
     const d = this.demo, w = d.world; w.player.steer = Math.sin(w.t * 0.1) * 0.12; w.step(dt); w.drain(); this.stage.look.yaw = w.player.heading; const L = d.light, p = w.player; const lx = L.x - p.x, lz = L.z - p.z, q = 250 / Math.hypot(lx, lz); L.x = p.x + lx * q; L.z = p.z + lz * q; this.stage.update(dt, d);
-    const a = p.heading + 2.35 + Math.sin(w.t * 0.07) * 0.35, c = this.stage.cam, r = 32; c.position.set(p.x + Math.sin(a) * r, 8.5, p.z + Math.cos(a) * r); const rx = Math.cos(a) * -11, rz = Math.sin(a) * 11; c.lookAt(p.x + rx, 7.5, p.z + rz); this.audio.seaState(0.5, 4); this.audio.conduct(w.sea.rollPhase(p) / TAU, 1 / w.sea.def.period, 0, dt); if (draw) this.stage.render();
+    const a = p.heading + 2.35 + Math.sin(w.t * 0.07) * 0.35, c = this.stage.cam, r = 32; c.position.set(p.x + Math.sin(a) * r, 8.5, p.z + Math.cos(a) * r); const rx = Math.cos(a) * -11, rz = Math.sin(a) * 11; c.lookAt(p.x + rx, 7.5, p.z + rz); this.audio.seaState(0.5, 4); this.audio.conduct(w, 1, 0, dt); if (draw) this.stage.render();
   }
   sea(dt, i, draw) {
     const v = this.voyage, w = v.world, p = w.player, S = this.settings; w.gentle = (S.easy ? 0.5 : 1) * (w.tutor ? 0.55 : 1);
@@ -59,7 +59,7 @@ class Game {
     this.tutor.update(dt); if (this.freeze > 0) this.freeze -= dt; const rate = (this.freeze > 0 ? 0.06 : 1) * this.tutor.slow; this.time = damp(this.time, rate, rate < this.time ? 40 : 9, dt); const gdt = dt * this.time;
     this.acc += gdt; let n = 0; while (this.acc >= STEP && n++ < 8) { this.acc -= STEP; v.step(STEP); for (const e of w.drain()) this.event(e); if (this.voyage !== v || this.mode !== 'sea') break; } if (n >= 8) this.acc = 0; this.profile.stats.time += gdt; if (this.voyage !== v) return;
     this.stage.update(gdt, v, i); this.hud.update(dt, this); const fight = v.phase === 'fight' ? 1 : 0; this.audio.seaState(clamp(0.5 + w.sea.height(p.x, p.z) / w.sea.maxAmp * 0.5, 0, 1), p.speed);
-    const ph = this.side > 0 ? 0 : 0; this.audio.conduct(w.sea.rollPhase(p) / TAU + ph, this.time / w.sea.def.period, fight, dt); if (v.phase === 'over' && v.t > 3.2 && this.mode === 'sea' && !this.busy) { this.mode = 'end'; this.unlock(); this.hud.show(false); this.menus.ending(w.ships.some((s) => s.def.boss && s.state === 'claimed') || v.bossClaimed); }
+    this.audio.conduct(w, this.time, fight, dt); if (v.phase === 'over' && v.t > 3.2 && this.mode === 'sea' && !this.busy) { this.mode = 'end'; this.unlock(); this.hud.show(false); this.menus.ending(w.ships.some((s) => s.def.boss && s.state === 'claimed') || v.bossClaimed); }
     if (draw) this.stage.render();
   }
   pan(x, z) { const p = this.voyage.world.player, y = this.stage.look.yaw, a = angDiff(y, Math.atan2(x - p.x, z - p.z)); return clamp(-Math.sin(a) * 0.85, -0.85, 0.85); }
@@ -67,11 +67,11 @@ class Game {
     const v = this.voyage, w = v.world, p = w.player, A = this.audio, H = this.hud, S = this.profile.stats, s = e.ship, mine = s === p; const at = s ? { pan: mine ? 0 : this.pan(s.x, s.z), near: mine ? 1 : clamp(1.15 - dist2d(s, p) / 130, 0.25, 1) } : e.x !== undefined ? { pan: this.pan(e.x, e.z), near: clamp(1.1 - Math.hypot(e.x - p.x, e.z - p.z) / 120, 0.2, 1) } : {};
     this.stage.event(e); this.tutor.event(e);
     switch (e.type) {
-      case 'fire': A.play(e.big ? 'bigcannon' : 'cannon', { ...at, pan: mine ? this.pan(p.x + Math.cos(p.heading) * e.side * 9, p.z - Math.sin(p.heading) * e.side * 9) * 0.5 : at.pan, n: e.n }); if (mine) { S.fired += e.n; this.input.rumble(0.7, 180); } break;
+      case 'fire': A.play(e.big ? 'bigcannon' : 'cannon', { ...at, pan: mine ? this.pan(p.x + Math.cos(p.heading) * e.side * 9, p.z - Math.sin(p.heading) * e.side * 9) * 0.5 : at.pan, n: e.n, kind: s.kind }); if (mine) { S.fired += e.n; this.input.rumble(0.7, 180); } break;
       case 'note': A.play('key', { pan: this.pan(e.x, e.z), near: 1, note: KEYNOTES[e.key] }); break;
       case 'splash': A.play('splash', at); break;
       case 'hit': { if (e.soft) { A.play('wood', { ...at, near: 0.6 }); break; } A.play(mine && e.braced ? 'blocked' : e.zone === 'sails' ? 'rip' : e.zone === 'guns' ? 'clang' : 'wood', at); if (mine) this.input.rumble(e.braced ? 0.3 : 0.8, 160); else if (e.from === p) { S.hits++; if (!this.hitT || w.t - this.hitT > 0.5) this.freeze = e.big ? 0.09 : 0.045; this.hitT = w.t; } break; }
-      case 'tell': A.play(s.def.boss ? 'bell' : s.kind === 'kettle' ? 'tellKettle' : s.kind === 'hush' ? 'tellHush' : 'tell', at); break;
+      case 'tell': A.play('tell', { ...at, kind: s.kind }); break;
       case 'brace': A.play('brace'); break; case 'bell': A.play('bell'); H.shout('', 'The fog bell rings. Their aim is gone', 1.8); break; case 'loaded': A.play('loaded', { pan: this.pan(p.x + Math.cos(p.heading) * e.side * 9, p.z - Math.sin(p.heading) * e.side * 9) * 0.7 }); break; case 'nofire': A.play('nofire'); break; case 'steam': A.play('charge'); break; case 'sail': A.play(e.full ? 'sailUp' : 'sailDown'); break;
       case 'sailsGone': A.play('crack', at); if (!mine && s.state === 'fight' && !s.def.boss) H.shout('', s.kind === 'kettle' ? 'Funnel down' : 'Sails gone', 1.6); break; case 'gunsGone': A.play('crack', at); if (!mine && s.state === 'fight') H.shout('', s.def.boss ? 'Keys silenced' : s.def.guns ? 'Guns silenced' : 'Ovens cold', 1.6); break;
       case 'crippled': A.play('claimed'); H.shout('', `${s.name} is helpless`, 2); break; case 'sunk': A.play('sink', at); if (!mine) { S.sunk++; A.play('fanfare', { delay: 0.7 }); H.shout('Sunk', '', 1.8); } else { A.play('lost', { delay: 0.6 }); this.audio.hush(true); } break;
@@ -80,7 +80,7 @@ class Game {
       case 'patch': A.play('patch'); break; case 'nopatch': A.play('no'); break; case 'stun': A.play('steam', at); break; case 'clang': A.play('iron', at); break; case 'bounce': A.play('bounce', at); if (mine) { S.bounces++; H.shout('', 'Bounced!', 1); this.freeze = 0.08; } break; case 'gum': A.play('dough', at); break; case 'shutters': A.play('iron', at); break; case 'murk': A.play('bell', at); break; case 'toss': A.play('dough', at); break;
       case 'ram': A.play('crack'); A.play('bigcannon', { near: 0.4 }); H.shout('', 'Pinned!', 1.6); this.freeze = 0.08; this.input.rumble(1, 260); break; case 'bump': case 'crate': A.play('wood'); this.input.rumble(0.5, 140); break; case 'running': H.shout('', `The ${s.name} is running for it`, 2.2); break;
       case 'engage': { const n = e.ships; const f = n[0]; if (w.tutor) { break; } H.shout(f.def.boss ? 'Madame Largo' : e.captain ? (n.length > 1 ? 'Fine and Coarse' : f.name) : n.length > 1 ? (n[1].kind === f.kind ? (f.kind === 'comb' ? 'The Comb Brothers' : `Two ${f.name}s`) : `${f.name} and ${n[1].name}`) : f.name, f.def.sizeUp, 3.2); if (f.def.boss) this.audio.setTune('nocturne'); break; }
-      case 'movement': if (e.n > 1) { A.play('lid'); H.shout(e.n === 2 ? 'Second movement' : 'Last movement', e.n === 2 ? 'The lid is down. Half her keys are muffled, and she plays it backwards' : 'She plays with both hands', 3); } break;
+      case 'movement': A.setMovement(e.n); if (e.n > 1) { A.play('lid'); H.shout(e.n === 2 ? 'Second movement' : 'Last movement', e.n === 2 ? 'The lid is down. Half her keys are muffled, and she plays it backwards' : 'She plays with both hands', 3); } break;
       case 'choice': this.profile.taught.done = 1; w.tutor = false; this.save(); this.audio.setTune(v.water); break; case 'captainDown': A.play('unlock', { delay: 0.3 }); if (e.opened) { this.opened = e.opened; H.shout(WATERINFO[e.opened].name, 'is open. Get home to plan a course', 3.8); } else H.shout('Captain beaten', '', 2); this.save(); break; case 'bossDown': A.play('unlock'); this.save(); break; case 'water': this.audio.setTune(e.water); this.hud.fade.classList.add('on'); setTimeout(() => this.hud.fade.classList.remove('on'), 300); H.shout(WATERINFO[e.water].name, WATERINFO[e.water].line, 3); break;
       case 'escaped': if (e.was) H.tip('You left a helpless ship behind.', 3); break;
       case 'voyageOver': this.save(); if (e.how === 'home') { H.shout('Home', '', 1.4); this.toHarbour(v.result); } else { this.mode = 'end'; this.unlock(); this.hud.show(false); this.audio.hush(false); this.menus.lost(v.result); } break;
