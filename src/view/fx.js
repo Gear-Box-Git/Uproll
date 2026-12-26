@@ -80,5 +80,5 @@ export class Wake {
       for (const e of [0, 1]) { const q = side * (inner + e * w), X = p.x + p.px * q, ZZ = p.z + p.pz * q; P[o++] = X; P[o++] = sea.height(X, ZZ) * calm + 0.1; P[o++] = ZZ; } }
     this.m.geometry.attributes.position.needsUpdate = true;
   }
-  dispose() { this.m.geometry.dispose(); this.m.removeFromParent(); }
+  dispose() { this.m.geometry.dispose(); this.m.material.dispose(); this.m.removeFromParent(); }
 }

@@ -10,36 +10,45 @@ class Game {
     this.version = '1.0.0'; this.settings = store.loadSettings(); this.hasSave = store.hasSave(); this.profile = store.loadProfile(); this.canvas = document.getElementById('view'); const ui = document.getElementById('ui');
     this.r = makeRenderer(this.canvas, this.settings.quality); this.stage = new Stage(this.r, this.settings); this.input = new Input(this.canvas, this.settings); this.audio = new Audio(this.settings); this.hud = new Hud(ui); this.menus = new Menus(ui, this); this.tutor = new Tutor(this); this.scale = 1; this.slowAvg = 0; this.acc = 0; this.side = 1; this.time = 1; this.freeze = 0;
     this.input.onunlock = () => { if (this.mode === 'sea') this.pause(); }; this.input.onblur = () => { if (this.mode === 'sea') this.pause(); };
-    addEventListener('resize', () => this.resize()); for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => this.audio.start()); this.resize(); this.applySettings(true); this.toTitle(); this.last = performance.now(); if (!window.__manual) requestAnimationFrame((t) => this.frame(t));
+    addEventListener('resize', () => this.resize());
+    // The graphics card can drop the picture (driver update, sleep). Wait it out; three.js rebuilds everything when it returns.
+    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lostGl = true; this.pause(); }); this.canvas.addEventListener('webglcontextrestored', () => { this.lostGl = false; this.resize(); });
+    window.uproll?.onFull?.((v) => { if (this.settings.full === v) return; this.settings.full = this.isFull = v; store.saveSettings(this.settings); const b = this.menus.cur?.querySelector('[data-a=full] b'); if (b) b.textContent = v ? 'On' : 'Off'; });
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => this.audio.start()); this.resize(); this.applySettings(); this.toTitle(); this.last = performance.now(); if (!window.__manual) requestAnimationFrame((t) => this.frame(t));
   }
   get world() { return this.voyage?.world; }
   resize() { const w = innerWidth, h = innerHeight; const cap = { low: 1, medium: 1.25, high: 2 }[this.settings.quality]; this.stage.resize(w, h, Math.min(devicePixelRatio || 1, cap) * this.scale); this.harbour?.resize(w, h); }
-  applySettings(boot) { this.audio.s = this.settings; this.input.s = this.settings; this.stage.opts = this.settings; this.stage.setQuality(); this.audio.volumes(); store.saveSettings(this.settings); this.resize(); if (!boot || !this.settings.full) window.uproll?.full?.(this.settings.full); }
+  applySettings() { this.audio.s = this.settings; this.input.s = this.settings; this.stage.opts = this.settings; this.stage.setQuality(); this.audio.volumes(); store.saveSettings(this.settings); this.resize(); if (this.isFull !== this.settings.full) { this.isFull = this.settings.full; window.uproll?.full?.(this.isFull); } }
   save() { this.hasSave = true; store.saveProfile(this.profile); }
-  fade(fn) { this.hud.fade.classList.add('on'); this.busy = true; const go = () => { fn(); this.hud.fade.classList.remove('on'); this.busy = false; }; if (window.__manual) go(); else setTimeout(go, 360); }
+  /** One change of place at a time. A second click during the fade is ignored. */
+  fade(fn) { if (this.busy) return; this.hud.fade.classList.add('on'); this.busy = true; const go = () => { this.busy = false; this.hud.fade.classList.remove('on'); fn(); }; if (window.__manual) go(); else setTimeout(go, 360); }
 
   // ---- places
   toTitle() { this.unlock(); this.mode = 'title'; const w = new World('nursery', 5); w.player.sail = 1; w.setSail(true); this.demo = { world: w, light: { x: -150, z: 190, rise: 1 }, leg: 0, water: 'nursery', phase: 'out' }; this.voyage = null; this.stage.setWorld(w, this.profile); this.stage.dusk = 0; this.hud.show(false); this.menus.title(); this.audio.setTune('harbour'); this.audio.hush(false); }
-  newGame() { this.profile = newProfile(); this.save(); this.fade(() => this.sail('nursery', true)); }
+  newGame() { if (this.busy) return; this.opened = null; this.profile = newProfile(); this.save(); this.fade(() => this.sail('nursery', true)); }
   continue() { const p = this.profile; if (p.voyage) this.fade(() => this.embark(new Voyage(p, p.voyage.route, { resume: p.voyage }))); else if (!p.taught.done && !p.stats.voyages) this.sail('nursery'); else this.toHarbour(); }
   sail(water, now) { const go = () => this.embark(new Voyage(this.profile, water)); now ? go() : this.fade(go); }
-  embark(v) { this.voyage = v; this.mode = 'sea'; this.menus.close(); this.tutor = new Tutor(this); this.stage.setWorld(v.world, this.profile); this.hud.show(true); this.audio.setTune(v.water); this.audio.hush(false); this.side = 1; this.idle = 9; this.acc = 0; this.lock(); this.pulse = null; this.hud.bigT = this.hud.sayT = 0; const I = v.open ? OPEN : WATERINFO[v.water]; this.hud.shout(I.name, I.line, 3.4); this.save(); if (v.phase === 'choice') for (const e of v.world.drain()) this.event(e); }
+  embark(v) { this.voyage = v; this.mode = 'sea'; this.menus.close(); this.tutor = new Tutor(this); this.stage.setWorld(v.world, this.profile); this.hud.show(true); this.audio.setTune(v.water); this.audio.hush(false); this.side = 1; this.idle = 9; this.acc = this.freeze = this.snapT = 0; this.time = 1; this.hitT = this.eyeOn = null; this.lock(); this.pulse = null; this.hud.bigT = this.hud.sayT = 0; const I = v.open ? OPEN : WATERINFO[v.water]; this.hud.shout(I.name, I.line, 3.4); this.save(); if (v.phase === 'choice') for (const e of v.world.drain()) this.event(e); }
   toHarbour(result = null) {
     this.unlock(); this.fade(() => { this.mode = 'harbour'; this.voyage = null; this.harbour ??= new Harbour(this.r, this.settings); this.harbour.resize(innerWidth, innerHeight); this.harbour.enter(this.profile); this.hud.show(false); this.audio.setTune('harbour'); this.audio.hush(false); this.audio.play('gull'); let note = ''; if (result?.how === 'home') { note = result.planks ? `<b>${result.planks} planks home.</b>` : 'Home with an empty hold.'; for (const k of result.newParts || []) note += ` <b>${PARTS[k].name}</b> won. ${PARTS[k].does}`; if (result.newParts?.length) this.audio.play('unlock'); else if (result.planks) this.audio.play('claimed'); } else if (!Object.keys(this.profile.stock).length && !this.profile.built.length) note = 'Bring planks home and nail them on here.'; if (this.opened) { note += ` <b>${WATERINFO[this.opened].name}</b> is open.`; this.profile.water = this.opened; this.opened = null; } this.save(); this.menus.harbour(note); });
   }
-  pause() { if (this.mode !== 'sea' || this.busy) return; this.mode = 'paused'; this.unlock(); this.audio.hush(true); this.menus.pause(); }
+  pause() { if (this.mode !== 'sea' || this.busy) return; this.mode = 'paused'; if (this.world.charge) this.world.charge = null; this.unlock(); this.audio.hush(true); this.menus.pause(); }
   resume() { this.mode = 'sea'; this.menus.close(); this.audio.hush(false); this.audio.play('ok'); this.lock(); this.input.poll(0); }
-  leave() { this.save(); this.fade(() => this.toTitle()); }
+  leave() { if (this.busy) return; const v = this.voyage; if (v?.world.player.state === 'sunk') v.finish('lost'); this.save(); this.fade(() => this.toTitle()); }
   lock() { this.input.active = true; this.canvas.style.cursor = 'none'; document.body.style.cursor = 'none'; if (this.settings.mouse !== false && !window.__manual) try { this.canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* fine without */ } }
   unlock() { this.input.active = false; document.body.style.cursor = this.canvas.style.cursor = ''; if (document.pointerLockElement) document.exitPointerLock(); }
   afterBoss() { const v = this.voyage; this.menus.close(); this.mode = 'sea'; v.finish('home'); }
 
   // ---- loop
-  frame(t) { const dt = Math.min(0.1, (t - this.last) / 1000); this.last = t; this.tick(dt); this.perf(dt); requestAnimationFrame((x) => this.frame(x)); }
+  frame(t) {
+    requestAnimationFrame((x) => this.frame(x)); const dt = clamp((t - this.last) / 1000, 0, 0.1); this.last = t;
+    // One bad frame must not stop the game. If they keep coming, go back to the title; the voyage is saved.
+    try { this.tick(dt); this.perf(dt); this.bad = 0; } catch (e) { this.bad = (this.bad || 0) + 1; if (this.bad < 4) console.error(e); if (this.bad === 60) { this.busy = false; this.toTitle(); } }
+  }
   /** Quietly lowers the picture's resolution if the computer can't keep up. */
   perf(dt) { if (document.hidden) return; this.slowAvg += (dt - this.slowAvg) * 0.03; this.perfT = (this.perfT || 0) + dt; if (this.perfT < 2.5) return; this.perfT = 0; if (this.slowAvg > 1 / 47 && this.scale > 0.55) { this.scale = Math.max(0.55, this.scale * 0.86); this.resize(); } else if (this.slowAvg < 1 / 57 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.06); this.resize(); } }
   tick(dt, draw = true) {
-    const i = this.input.poll(dt); if (this.mode !== 'sea') this.menus.nav(i.menu); else if (i.pause && !this.busy) { this.pause(); return; }
+    const i = this.input.poll(dt); if (this.mode !== 'sea') { if (!this.busy) this.menus.nav(i.menu); } else if (i.pause && !this.busy) { this.pause(); return; }
     if (this.mode === 'sea') this.sea(dt, i, draw); else if (this.mode === 'title') this.titleScene(dt, draw); else if (this.mode === 'harbour') { this.harbour.update(dt); this.audio.seaState(0.2, 0); this.audio.conduct(performance.now() / 1000 / 5.4 % 1e6, 1 / 5.4, 0, dt); if (draw) this.harbour.render(); } else if (draw) this.stage.render();
   }
   titleScene(dt, draw) {
@@ -55,11 +64,11 @@ class Game {
     }
     const rel = angDiff(p.heading, L.yaw); if (Math.abs(Math.sin(rel)) > 0.12) { if (!w.claim) this.side = rel > 0 ? 1 : -1; } w.lookSide = this.side;
     // orders
-    if (v.phase !== 'over') { p.steer = i.steer; if (i.full) w.setSail(true); if (i.half) w.setSail(false); if (i.brace) w.orderBrace(); if (i.fire && this.freeze <= 0) w.orderFire(this.side); if (i.fireUp && w.charge) w.releaseFire(); if (i.patch) w.patch(); } else p.steer = 0;
+    if (v.phase !== 'over') { p.steer = i.steer; if (i.full) w.setSail(true); if (i.half) w.setSail(false); if (i.brace) w.orderBrace(); if (i.fire) w.orderFire(this.side); if (i.fireUp && w.charge) w.releaseFire(); if (i.patch) w.patch(); } else p.steer = 0;
     this.tutor.update(dt); if (this.freeze > 0) this.freeze -= dt; const rate = (this.freeze > 0 ? 0.06 : 1) * this.tutor.slow; this.time = damp(this.time, rate, rate < this.time ? 40 : 9, dt); const gdt = dt * this.time;
     this.acc += gdt; let n = 0; while (this.acc >= STEP && n++ < 8) { this.acc -= STEP; v.step(STEP); for (const e of w.drain()) this.event(e); if (this.voyage !== v || this.mode !== 'sea') break; } if (n >= 8) this.acc = 0; this.profile.stats.time += gdt; if (this.voyage !== v) return;
     this.stage.update(gdt, v, i); this.hud.update(dt, this); const fight = v.phase === 'fight' ? 1 : 0; this.audio.seaState(clamp(0.5 + w.sea.height(p.x, p.z) / w.sea.maxAmp * 0.5, 0, 1), p.speed);
-    const ph = this.side > 0 ? 0 : 0; this.audio.conduct(w.sea.rollPhase(p) / TAU + ph, this.time / w.sea.def.period, fight, dt); if (v.phase === 'over' && v.t > 3.2 && this.mode === 'sea' && !this.busy) { this.mode = 'end'; this.unlock(); this.hud.show(false); this.menus.ending(w.ships.some((s) => s.def.boss && s.state === 'claimed') || v.bossClaimed); }
+    const ph = this.side > 0 ? 0 : 0; this.audio.conduct(w.sea.rollPhase(p) / TAU + ph, this.time / w.sea.def.period, fight, dt); if (v.phase === 'over' && v.t > 3.2 && !v.done && this.mode === 'sea' && !this.busy) { this.mode = 'end'; this.unlock(); this.hud.show(false); this.menus.ending(w.ships.some((s) => s.def.boss && s.state === 'claimed') || v.bossClaimed); }
     if (draw) this.stage.render();
   }
   pan(x, z) { const p = this.voyage.world.player, y = this.stage.look.yaw, a = angDiff(y, Math.atan2(x - p.x, z - p.z)); return clamp(-Math.sin(a) * 0.85, -0.85, 0.85); }
@@ -74,7 +83,7 @@ class Game {
       case 'tell': A.play(s.def.boss ? 'bell' : s.kind === 'kettle' ? 'tellKettle' : s.kind === 'hush' ? 'tellHush' : 'tell', at); break;
       case 'brace': A.play('brace'); break; case 'bell': A.play('bell'); H.shout('', 'The fog bell rings. Their aim is gone', 1.8); break; case 'loaded': A.play('loaded', { pan: this.pan(p.x + Math.cos(p.heading) * e.side * 9, p.z - Math.sin(p.heading) * e.side * 9) * 0.7 }); break; case 'nofire': A.play('nofire'); break; case 'steam': A.play('charge'); break; case 'sail': A.play(e.full ? 'sailUp' : 'sailDown'); break;
       case 'sailsGone': A.play('crack', at); if (!mine && s.state === 'fight' && !s.def.boss) H.shout('', s.kind === 'kettle' ? 'Funnel down' : 'Sails gone', 1.6); break; case 'gunsGone': A.play('crack', at); if (!mine && s.state === 'fight') H.shout('', s.def.boss ? 'Keys silenced' : s.def.guns ? 'Guns silenced' : 'Ovens cold', 1.6); break;
-      case 'crippled': A.play('claimed'); H.shout('', `${s.name} is helpless`, 2); break; case 'sunk': A.play('sink', at); if (!mine) { S.sunk++; A.play('fanfare', { delay: 0.7 }); H.shout('Sunk', '', 1.8); } else { A.play('lost', { delay: 0.6 }); this.audio.hush(true); } break;
+      case 'crippled': A.play('claimed'); H.shout('', `${s.name} is helpless`, 2); break; case 'sunk': if (mine) this.save(); A.play('sink', at); if (!mine) { S.sunk++; A.play('fanfare', { delay: 0.7 }); H.shout('Sunk', '', 1.8); } else { A.play('lost', { delay: 0.6 }); this.audio.hush(true); } break;
       case 'ropes': A.play('rope'); break; case 'haul': A.play('plank', { n: e.got }); H.bumpT = 0.12; break; case 'scoop': A.play('plank', { n: w.holdTotal() }); H.bumpT = 0.12; break; case 'ropesCut': if (e.how === 'cut') { A.play('rope'); if (e.got) H.tip(`Ropes cut. You kept ${e.got} planks.`, 2.5); } break;
       case 'claimed': S.claimed++; A.play('fanfare'); this.profile.taught.claimed2 = 1; H.shout('Claimed', `${e.planks} planks${e.part && !this.profile.won.includes(e.part) ? ' and the ' + PARTS[e.part].name : ''}`, 2.6); if (s.def.boss) v.bossClaimed = true; break;
       case 'patch': A.play('patch'); break; case 'nopatch': A.play('no'); break; case 'stun': A.play('steam', at); break; case 'clang': A.play('iron', at); break; case 'bounce': A.play('bounce', at); if (mine) { S.bounces++; H.shout('', 'Bounced!', 1); this.freeze = 0.08; } break; case 'gum': A.play('dough', at); break; case 'shutters': A.play('iron', at); break; case 'murk': A.play('bell', at); break; case 'toss': A.play('dough', at); break;
@@ -87,4 +96,7 @@ class Game {
     }
   }
 }
-window.game = new Game();
+try { window.game = new Game(); } catch (e) {
+  console.error(e); const d = document.createElement('div'); d.className = 'nogl'; d.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:2em;background:#0a4a9f;color:#fff1cf;font:1.2rem/1.5 sans-serif';
+  d.innerHTML = '<h1>Uproll can\'t draw the sea</h1><p>This computer\'s graphics (WebGL) didn\'t start. Update the graphics driver, restart, and try again.</p>'; document.body.append(d);
+}

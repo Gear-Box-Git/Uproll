@@ -104,8 +104,11 @@ class Ship3D {
     this.extra?.(s, dt);
   }
   cheer() { for (const c of this.crew) c.userData.cheer = 2.4; }
-  dispose() { this.root.traverse((o) => { if (o.isMesh && !o.userData.keep) o.geometry.dispose(); }); this.root.removeFromParent(); }
+  dispose() { discard(this.root); for (const m of this.fadeMats || []) m.dispose(); }
 }
+
+/** Take a model away and free what it held on the graphics card. */
+export function discard(g) { g.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); g.removeFromParent(); }
 
 // ---- parts you can see ----------------------------------------------------
 /** Bolt a part onto a ship. Returns the group so it can be swapped later. */
@@ -148,7 +151,7 @@ export function buildPlayer(profile) {
   s.wantFurl = 1;
   s.addCrew({ top: '#7c3fa0', hat: C.red, style: 'wide', skin: C.skin3, scale: 1.12 }, 0, -4.6, 0); // Captain Odd Tamarind
   s.addCrew({ top: C.redL, hat: C.navy, style: 'bun', skin: C.skin1 }, 1.7, 5.9, 0.5); s.addCrew({ top: C.teal, hat: C.yellow, style: 'hair', skin: C.skin2 }, -1.7, 1.2, -0.8); s.addCrew({ top: C.orange, hat: C.teal, style: 'cap', skin: C.skin1 }, 1.9, 0.2, 1.2); s.addCrew({ top: C.teal, hat: C.redL, style: 'cap', skin: C.skin3 }, -1.6, 5.6, -0.4);
-  s.fitted = {}; s.setParts = (fit) => { for (const slot of ['bow', 'guns', 'keel']) { const key = fit[slot] || (slot === 'bow' ? 'spoon' : null); if (s.fitted[slot]?.key === key) continue; if (s.fitted[slot]) { s.body.remove(s.fitted[slot].g); } s.fitted[slot] = key ? { key, g: partModel(key, s) } : null; if (key) s.body.add(s.fitted[slot].g); } if (fit.bow && fit.bow !== 'ladle') { /* the soup ladle always stays aboard */ } };
+  s.fitted = {}; s.setParts = (fit) => { for (const slot of ['bow', 'guns', 'keel']) { const key = fit[slot] || (slot === 'bow' ? 'spoon' : null); if (s.fitted[slot]?.key === key) continue; if (s.fitted[slot]) discard(s.fitted[slot].g); s.fitted[slot] = key ? { key, g: partModel(key, s) } : null; if (key) s.body.add(s.fitted[slot].g); } if (fit.bow && fit.bow !== 'ladle') { /* the soup ladle always stays aboard */ } };
   s.setParts(profile.fit);
   s.setPlanks = (list) => s.rebuildHull(colourFrom(list));
   s.extra = (st, dt) => { s.wantFurl = st.sail > 0.6 ? 1 : 0.2; s.furl += (s.wantFurl - s.furl) * Math.min(1, dt * 2.5); for (const m of s.topsails) m.scale.y = Math.max(0.12, s.furl); };

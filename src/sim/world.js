@@ -24,7 +24,7 @@ export class World {
     this.player = makeShip(PLAYER, 0, 0, 0); this.player.speed = 6;
     this.ships.push(this.player);
     this.fit = { bow: null, guns: null, keel: null };
-    this.hold = {}; this.parts = []; this.claim = null; this.charge = null; this.bell = 0; this.spin = 0;
+    this.hold = {}; this.parts = []; this.claim = null; this.charge = null; this.bell = 0; this.spin = 0; this.ran = 9;
     this.tutor = false; this.travel = 1; this.lookSide = 1; this.leg = 0; this.gentle = 1;
   }
   emit(type, data = {}) { this.events.push({ type, t: this.t, ...data }); }
@@ -120,7 +120,7 @@ export class World {
   land(b) {
     b.dead = true;
     const t = b.tgt; const at = { x: b.x, y: b.y, z: b.z };
-    const hit = t && t.state !== 'sunk' && t.state !== 'gone' && this.inside(t, b.x, b.z, b.big ? 2.2 : 1.1);
+    const hit = t && (t.state === 'fight' || t.state === 'crippled') && this.inside(t, b.x, b.z, b.big ? 2.2 : 1.1);
     if (!hit) { this.emit('splash', { ...at, big: b.big, from: b.from }); return; }
     // A bounced ball flies home and lands wherever it was aimed.
     const mirror = (t === this.player && this.fit.keel === 'iron' && t.brace > 0 && t.braceAge <= PERFECT + 0.02) || (t !== this.player && t.shut > 0);
@@ -146,6 +146,8 @@ export class World {
       dmg *= this.gentle;
       if (t.brace > 0) dmg *= BRACE_TAKES;
       if (this.charge) this.charge.t = Math.max(0, this.charge.t - 0.3);
+      // A beaten crew's last shots can hurt, but they can't take the win away.
+      if (info.from && info.from !== t && zone === 'hull' && !this.live().length) dmg = Math.min(dmg, Math.max(0, t.hull - 0.5));
     }
     let took = dmg;
     // With no guns left to break, a level shot carries on into the hull.
@@ -156,7 +158,7 @@ export class World {
       const was = t.guns; t.guns = Math.max(0, t.guns - dmg);
       if (was > 0 && t.guns <= 0) this.emit('gunsGone', { ship: t });
       if (t.def.boiler && t.stunRest <= 0) { t.boilerHeat = (t.boilerHeat || 0) + dmg; if (t.boilerHeat >= 1.9) { t.boilerHeat = 0; t.stun = 5; t.stunRest = 11; t.tell = null; this.emit('stun', { ship: t }); } }
-      if (!mine && info.from === this.player && this.fit.guns === 'dough') { if (t.gum <= 0) { t.gum = 5; t.reload[1] += 5; t.reload[-1] += 5; t.tell = null; this.emit('gum', { ship: t }); } }
+      if (!mine && info.from === this.player && this.fit.guns === 'dough') { if (t.gum <= 0) { t.gum = 5; t.reload[1] += 5; t.reload[-1] += 5; if (t.ai.toss !== undefined) t.ai.toss += 5; if (t.def.boss && !t.scale) t.rest = Math.max(0, t.rest ?? 5) + 5; if (!t.scale) t.tell = null; this.emit('gum', { ship: t }); } }
       if (mine && info.from && info.from.def.captain && info.from.kind === 'bakery' && t.gum <= 0) { t.gum = 5; t.reload[1] += 2.5; t.reload[-1] += 2.5; this.emit('gum', { ship: t }); }
     } else {
       const armour = t.def.armour && t.stun <= 0 ? t.def.armour : 1; took = dmg * armour;
@@ -233,7 +235,7 @@ export class World {
   takePlanks(n) { for (const k of Object.keys(this.hold)) { const g = Math.min(n, this.hold[k]); this.hold[k] -= g; n -= g; if (!this.hold[k]) delete this.hold[k]; if (n <= 0) return true; } return n <= 0; }
   canPatch() { const p = this.player; return p.state === 'fight' && p.hull < p.maxHull - 0.2 && this.holdTotal() >= PATCH_COST; }
   patch() {
-    const p = this.player; if (p.hull >= p.maxHull - 0.2) { this.emit('nopatch', { why: 'sound' }); return false; }
+    const p = this.player; if (p.state !== 'fight') return false; if (p.hull >= p.maxHull - 0.2) { this.emit('nopatch', { why: 'sound' }); return false; }
     if (this.holdTotal() < PATCH_COST) { this.emit('nopatch', { why: 'planks' }); return false; }
     this.takePlanks(PATCH_COST); p.hull = Math.min(p.maxHull, p.hull + 1.5); p.holes.pop();
     if (p.hull >= p.maxHull - 0.2) p.holes = [];
@@ -254,14 +256,14 @@ export class World {
     if (this.fit.guns === 'kettleguns') { if (!this.charge) { this.charge = { side, t: 0 }; this.emit('steam', {}); } return null; }
     return this.loose(side);
   }
-  releaseFire() { if (!this.charge) return null; const c = this.charge; this.charge = null; if (this.player.brace > 0) return null; return this.loose(c.side, clamp(c.t / 1.5, 0, 1)); }
+  releaseFire() { if (!this.charge) return null; const c = this.charge; this.charge = null; if (this.player.brace > 0 || this.player.state !== 'fight') return null; return this.loose(c.side, clamp(c.t / 1.5, 0, 1)); }
   loose(side, steam = null) {
     const p = this.player; const zone = steam === null ? this.fire(p, side) : this.fire(p, side, { single: true, power: 1.6 + steam * 5.2 * (this.gunCount(p) / 5) });
     p.reload[side] = p.def.reload; p.firedT = this.t; return zone;
   }
   setSail(full) {
     const p = this.player, v = full ? 1 : 0.5; if (p.sail === v) return;
-    p.sail = v; if (!full && this.fit.keel === 'feather') this.spin = 2;
+    p.sail = v; if (!full && this.fit.keel === 'feather' && this.ran > 1.5) this.spin = 2; this.ran = 0;
     this.emit('sail', { full });
   }
 
@@ -334,10 +336,10 @@ export class World {
     this.sea.step(dt, p);
     for (const k of [1, -1]) if (p.reload[k] > 0) { p.reload[k] -= dt; if (p.reload[k] <= 0) { p.reload[k] = 0; this.emit('loaded', { side: k }); } }
     p.braceAge += dt; if (p.brace > 0) { p.brace -= dt; if (p.brace <= 0) { p.brace = 0; p.braceRest = BRACE_REST; } } else if (p.braceRest > 0) p.braceRest = Math.max(0, p.braceRest - dt);
-    if (p.gum > 0) p.gum -= dt; if (this.bell > 0) this.bell = Math.max(0, this.bell - dt); if (this.spin > 0) this.spin -= dt;
+    if (p.gum > 0) p.gum -= dt; if (this.bell > 0) this.bell = Math.max(0, this.bell - dt); if (this.spin > 0) this.spin -= dt; if (p.sail > 0.6) this.ran += dt;
     if (this.charge) this.charge.t += dt;
     // Sails and guns mend themselves, slowly. Holes only mend with planks.
-    const quiet = !this.rivals().length && !this.claim, mend = quiet ? 0.5 : 0.07;
+    const quiet = !this.rivals().some((s) => !s.ai.hold) && !this.claim, mend = quiet ? 0.5 : 0.07;
     if (p.state === 'fight') { p.sails = Math.min(p.maxSails, p.sails + mend * dt); p.guns = Math.min(p.maxGuns, p.guns + mend * dt); }
     for (const s of this.ships) {
       s.stateT += dt; s.age += dt;

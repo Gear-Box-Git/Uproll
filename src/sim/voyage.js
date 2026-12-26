@@ -14,9 +14,12 @@ export class Voyage {
     this.water = this.open ? (resume?.water || 'nursery') : water;
     const w = this.world = new World(this.water, seed);
     w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile);
-    w.sting = { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.45, deep: 1.35 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
+    w.sting = this.open && this.leg ? 1.3 : { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.45, deep: 1.35 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
     this.phase = 'out'; this.t = 0; this.light = { x: 62, z: -46, rise: 1 }; this.next = []; this.bossDown = false; this.far = 0; this.done = false; this.first = true;
-    if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 }); this.offer(); }
+    if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 });
+      // Left on the last page: the ending is still owed.
+      if (resume.over) { this.phase = 'over'; this.bossDown = true; this.bossClaimed = resume.over === 'claimed'; } else this.offer();
+    }
     else { this.meet(0, 118, 0.1); this.phase = 'out'; }
   }
   save() { const w = this.world, p = w.player; return { route: this.route, water: this.water, leg: this.leg, hull: p.hull, sails: p.sails, guns: p.guns, hold: { ...w.hold }, parts: [...w.parts] }; }
@@ -63,16 +66,18 @@ export class Voyage {
     const lx = this.light.x - p.x, lz = this.light.z - p.z, ld = Math.hypot(lx, lz) || 1;
     if (this.phase === 'out' || this.phase === 'fight') {
       const k = ld > SIGHT ? SIGHT / ld : 1; this.light.x = p.x + lx * k; this.light.z = p.z + lz * k;
+      // The first ship can't be lost: it keeps in sight and its clock starts when you meet.
+      if (this.phase === 'out') { this.keepInSight(); for (const s of this.next) s.age = 0; }
       // The harbour stays open all through a fight, once you have something to bring.
       // ...but only for a captain who means it: pointed at the light, with cause to go.
       const bound = ld < HOME_AT + 25 && !w.claim && (w.holdTotal() > 0 || p.hull < p.maxHull * 0.5) && Math.abs(angDiff(p.heading, Math.atan2(lx, lz))) < 0.6;
-      this.bound = bound ? (this.bound || 0) + dt : 0; if (ld < HOME_AT && this.bound > 1.2) return this.finish('home');
+      this.bound = bound ? (this.bound || 0) + dt : 0; if (ld < HOME_AT && this.bound > 1.2) { this.tally(); return this.phase === 'over' ? undefined : this.finish('home'); }
       if (ld < HOME_AT) { const q = HOME_AT / ld; this.light.x = p.x + lx * q; this.light.z = p.z + lz * q; }
     } else if (this.phase === 'choice') {
       if (ld < HOME_AT) return this.finish('home');
       const near = Math.min(...this.next.map((s) => dist2d(s, p)));
       w.travel = lerpTo(w.travel, near < 110 || ld < 75 ? 1.1 : 1.9, dt * 1.5);
-      for (const s of this.next) { const d = dist2d(s, p); if (d > SIGHT + 10) { const k = (SIGHT + 10) / d; s.x = p.x + (s.x - p.x) * k; s.z = p.z + (s.z - p.z) * k; } }
+      this.keepInSight();
       const kd = ld > SIGHT + 10 ? (SIGHT + 10) / ld : 1; this.light.x = p.x + lx * kd; this.light.z = p.z + lz * kd;
       if (near < ENGAGE_AT) this.engage();
     }
@@ -82,26 +87,40 @@ export class Voyage {
       const live = w.live();
       for (const s of live) {
         const d = dist2d(s, p);
-        s.farT = d > (s.state === 'crippled' ? 125 : 165) ? (s.farT || 0) + dt : 0;
-        if (s.farT > 3) { s.state = 'gone'; w.emit('escaped', { ship: s, was: s.sails <= 0 && s.guns <= 0 }); }
+        s.farT = d > (s.state === 'crippled' ? 125 : s.ai.run ? 105 : 165) ? (s.farT || 0) + dt : 0;
+        // A chase that goes nowhere ends: a runner left unhit for 40 seconds is away.
+        s.runT = s.ai.run && d > 50 && w.t - (s.hurtT ?? -99) > 1 ? (s.runT || 0) + dt : 0;
+        if (s.farT > 3 || s.runT > 40) { s.state = 'gone'; w.emit('escaped', { ship: s, was: s.sails <= 0 && s.guns <= 0 }); }
       }
       // Hauling is noisy. Out in richer water it can bring company.
       if (w.claim && this.leg >= 1 && !this.noise && !w.claim.ship.def.boss && w.claim.t > 0.6) { this.noise = true; if (w.r() < 0.3) { const a = p.heading + Math.PI * w.r.range(0.7, 1.3); const s = w.spawn('snipe', p.x + Math.sin(a) * 120, p.z + Math.cos(a) * 120, a + Math.PI, { leg: this.leg }); s.reload[1] = s.reload[-1] = 1.5; w.emit('intruder', { ship: s }); } }
-      if (!w.live().length && !w.claim) { this.calm = (this.calm || 0) + dt; if (this.calm > (w.floats.length ? 3.2 : 1.6)) { this.calm = 0; this.closeFight(); } } else this.calm = 0;
+      if (!w.live().length && !w.claim && p.state === 'fight') {
+        // A boss leaves no choice to scoop planks in, so give more time for it here.
+        const wait = !w.floats.length ? 1.6 : this.next.some((s) => s.def.boss) ? 9 : 3.2;
+        this.calm = (this.calm || 0) + dt; if (this.calm > wait) { this.calm = 0; this.closeFight(); }
+      } else this.calm = 0;
     }
+    // Once she's going down there is no going back to the last choice.
+    if (p.state === 'sunk') this.profile.voyage = null;
     if (p.state === 'sunk' && p.stateT > 3.6 && !this.done) this.finish('lost');
   }
+  keepInSight() {
+    const p = this.world.player, far = SIGHT + 10;
+    for (const s of this.next) { const d = dist2d(s, p); if (d > far) { const k = far / d; s.x = p.x + (s.x - p.x) * k; s.z = p.z + (s.z - p.z) * k; } }
+  }
   engage() {
-    const w = this.world; this.phase = 'fight'; this.t = 0; this.leg++; w.leg = this.leg; this.noise = false; this.first = false;
+    const w = this.world; this.tallied = false; this.phase = 'fight'; this.t = 0; this.leg++; w.leg = this.leg; this.noise = false; this.first = false;
     for (const s of this.next) { s.ai.hold = false; s.ai.tan = 0; s.age = 0; s.reload[1] = s.reload[-1] = 2.5 + w.r() * 2; }
     this.profile.stats.best = Math.max(this.profile.stats.best, this.leg + 1);
     w.emit('engage', { ships: this.next, captain: this.captain });
   }
-  closeFight() {
+  /** Write a beaten captain into the log, once, however the fight ended. */
+  tally() {
+    if (this.tallied || this.phase !== 'fight') return; this.tallied = true;
     const w = this.world, prof = this.profile, beat = this.next.filter((s) => s.state === 'claimed' || s.hull <= 0 || (s.sails <= 0 && s.guns <= 0 && (s.gotPlanks || 0) > 0));
     if (this.captain && beat.length === this.next.length) {
       const boss = this.next.find((s) => s.def.boss);
-      if (boss) { prof.boss++; this.bossDown = true; w.emit('bossDown', { ship: boss, claimed: boss.state === 'claimed' }); if (!this.open) { this.phase = 'over'; this.t = 0; return; } }
+      if (boss) { prof.boss++; this.bossDown = true; this.bossClaimed ||= boss.state === 'claimed'; if (w.player.state === 'fight') { this.phase = 'over'; this.t = 0; prof.voyage = { ...this.save(), over: this.bossClaimed ? 'claimed' : 'sunk' }; } w.emit('bossDown', { ship: boss, claimed: this.bossClaimed }); }
       else {
         const kind = this.next[0].kind, first = !prof.beaten[kind]; prof.beaten[kind] = (prof.beaten[kind] || 0) + 1;
         const at = WATER_ORDER.indexOf(this.water); let opened = null;
@@ -109,11 +128,14 @@ export class Voyage {
         w.emit('captainDown', { kind, first, opened });
       }
     }
+  }
+  closeFight() {
+    const w = this.world; this.tally(); if (this.phase === 'over') return;
     if (this.open) { const o = WATER_ORDER.filter((k) => k !== this.water); this.water = w.r.pick(o); w.sea.set(this.water); w.sting = 1.3; w.emit('water', { water: this.water }); }
     this.offer();
   }
   finish(how) {
-    if (this.done) return; this.done = how; const w = this.world, prof = this.profile; prof.voyage = null; prof.stats.voyages++;
+    if (this.done) return; this.tally(); this.done = how; const w = this.world, prof = this.profile; prof.voyage = null; prof.stats.voyages++;
     this.result = { how, planks: how === 'home' ? w.holdTotal() : 0, lost: how === 'lost' ? w.holdTotal() : 0, hold: { ...w.hold }, parts: [...new Set(w.parts)], legs: this.leg + 1 };
     if (how === 'home') {
       for (const k in w.hold) prof.stock[k] = (prof.stock[k] || 0) + w.hold[k]; prof.stats.planks += this.result.planks;

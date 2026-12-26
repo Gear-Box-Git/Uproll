@@ -1,5 +1,5 @@
 // What a captain keeps between voyages, and everything the harbour can do.
-import { PARTS, HULL_COSTS, WATER_ORDER, SLOTS } from './data.js';
+import { PARTS, HULL_COSTS, WATER_ORDER, SLOTS, RIVALS, CAPTAINS, BOSS, PLAYER } from './data.js';
 
 export const HULL_PLANKS = 132;
 export const VERSION = 1;
@@ -11,18 +11,27 @@ export function newProfile() {
     taught: {}, voyage: null, seen: {}, stats: { voyages: 0, sunk: 0, claimed: 0, lost: 0, planks: 0, fired: 0, hits: 0, time: 0, best: 0, bounces: 0 },
   };
 }
+const KINDS = [...Object.values(RIVALS).map((r) => r.plank), BOSS.plank];
+/** Only known kinds of plank, in whole numbers. */
+const pile = (from) => { const o = {}; for (const k of KINDS) { const n = Math.floor(from?.[k]); if (n > 0 && Number.isFinite(n)) o[k] = n; } return o; };
+/** A saved voyage that makes no sense is dropped. You wake up in harbour with everything else intact. */
+function repairVoyage(v, p, num) {
+  if (!v || typeof v !== 'object' || !WATER_ORDER.includes(v.water) || !waters(p).includes(v.route) || (v.route !== 'open' && v.route !== v.water)) return null;
+  const top = maxHull(p), fin = (n, f) => (Number.isFinite(n) ? n : f); return { route: v.route, water: v.water, leg: num(v.leg, 0, 1e4, 0), hull: Math.min(top, Math.max(1, fin(v.hull, top))), sails: Math.max(0, fin(v.sails, PLAYER.sails)), guns: Math.max(0, fin(v.guns, PLAYER.gunHp)), hold: pile(v.hold), parts: (Array.isArray(v.parts) ? v.parts : []).filter((k) => Object.hasOwn(PARTS, k)), ...(['claimed', 'sunk'].includes(v.over) ? { over: v.over } : {}) };
+}
 /** Bring an old or damaged save up to date without losing what is good in it. */
 export function repair(p) {
   const d = newProfile(); if (!p || typeof p !== 'object') return d;
-  const out = { ...d, ...p, stats: { ...d.stats, ...(p.stats || {}) }, fit: { ...d.fit, ...(p.fit || {}) } };
-  out.won = (Array.isArray(p.won) ? p.won : d.won).filter((k) => PARTS[k]); out.built = (Array.isArray(p.built) ? p.built : []).filter((k) => PARTS[k]);
+  const out = { ...d, ...p, stats: { ...d.stats }, taught: { ...(p.taught || {}) }, seen: { ...(p.seen || {}) }, beaten: {}, fit: { ...d.fit, ...(p.fit || {}) } };
+  const once = (list, f) => [...new Set((Array.isArray(list) ? list : f).filter((k) => Object.hasOwn(PARTS, k)))]; out.won = once(p.won, d.won); out.built = once(p.built, []);
+  for (const k in d.stats) if (Number.isFinite(p.stats?.[k])) out.stats[k] = p.stats[k]; for (const k in CAPTAINS) if (p.beaten?.[k] > 0) out.beaten[k] = p.beaten[k];
   if (!out.won.includes('ladle')) out.won.push('ladle');
   for (const s of SLOTS) if (out.fit[s] && (!PARTS[out.fit[s]] || !out.built.includes(out.fit[s]))) out.fit[s] = null;
-  if (!Array.isArray(out.hullPlanks) || out.hullPlanks.length !== HULL_PLANKS) out.hullPlanks = d.hullPlanks;
+  out.hullPlanks = Array.isArray(p.hullPlanks) && p.hullPlanks.length === HULL_PLANKS ? p.hullPlanks.map((k) => (KINDS.includes(k) ? k : 'own')) : d.hullPlanks;
   const num = (v, a, b, f) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.floor(v))) : f);
   out.unlocked = num(out.unlocked, 1, 5, 1); out.hullLvl = num(out.hullLvl, 0, HULL_COSTS.length, 0); out.boss = num(out.boss, 0, 1e6, 0); out.tide = num(out.tide, 0, 9, 0);
-  const stock = {}; for (const k in out.stock || {}) if (out.stock[k] > 0 && Number.isFinite(out.stock[k])) stock[k] = Math.floor(out.stock[k]); out.stock = stock;
-  if (![...WATER_ORDER, 'open'].includes(out.water)) out.water = 'nursery'; out.v = VERSION; return out;
+  out.stock = pile(p.stock); if (!waters(out).includes(out.water)) out.water = WATER_ORDER[out.unlocked - 1];
+  out.voyage = repairVoyage(p.voyage, out, num); out.v = VERSION; return out;
 }
 export const planks = (p) => Object.values(p.stock).reduce((a, b) => a + b, 0);
 export const maxHull = (p) => 10 + p.hullLvl * 1.5;

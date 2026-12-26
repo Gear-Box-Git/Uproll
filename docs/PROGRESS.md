@@ -7,3 +7,7 @@
 
 ## 2. Pictures
 - Sea, sky, ships and effects are all built in code. First screenshots sat close to the concept, but shade tones were too dark and shadows were striped. Both fixed.
+
+## Bug hunt
+- 1,800 seeded robot voyages now all finish. The stuck ones were partly the robot dithering between two prizes, and partly real: a fleeing Snipe could be chased for ever. Now a runner left unhit for 40 seconds gets away.
+- `tests/voyage.test.mjs` holds one test for each way a voyage used to go wrong, plus careless play on every fit of parts.
