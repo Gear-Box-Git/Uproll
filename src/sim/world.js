@@ -1,8 +1,8 @@
 // The fight simulation: ships, shot, planks and ropes. Runs without a screen,
 // so the balance tests in tools/ can sail hundreds of fights in seconds.
-import { clamp, lerp, damp, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
+import { clamp, lerp, damp, smooth, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
 import { Sea } from './waves.js';
-import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, CLAIM_TIME } from './data.js';
+import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
 import { think } from './ai.js';
 
 let nextId = 1;
@@ -34,8 +34,8 @@ export class World {
     const base = kind === 'nocturne' ? BOSS : RIVALS[kind];
     let def = { ...base };
     if (captain && !def.boss) {
-      const c = CAPTAINS[kind];
-      def = { ...def, name: c.name, shipName: c.ship, captain: true, part: c.part, hull: def.hull * 1.35, sails: def.sails * 1.35, gunHp: def.gunHp * 1.35, reload: def.reload * 0.88, planks: Math.round(def.planks * 1.5), flee: 0, len: def.len * 1.12, beam: def.beam * 1.12 };
+      const c = CAPTAINS[kind], m = kind === 'comb' ? 1.05 : kind === 'hush' ? 1.15 : 1.35;
+      def = { ...def, name: c.name, shipName: c.ship, captain: true, part: c.part, hull: def.hull * m, sails: def.sails * m, gunHp: def.gunHp * m, reload: def.reload * 0.88, planks: Math.round(def.planks * 1.5), flee: 0, len: def.len * 1.12, beam: def.beam * 1.12 };
       if (kind === 'bakery') { def.guns = 3; def.dmg = 0.5; def.reload = 8.5; }
       if (kind === 'snipe') def.lean = 0.75;
     }
@@ -209,12 +209,14 @@ export class World {
     const c = this.claim, s = c.ship;
     if (p.sail > 0.6 || p.state !== 'fight') { this.endClaim('cut'); return; }
     // Hauling draws the two ships gently together, nose to nose or nose to tail.
-    const wide = (p.def.beam + s.def.beam) / 2 + 2.6, pd = portDir(s.heading);
-    const gx = s.x + pd.x * c.side * wide, gz = s.z + pd.z * c.side * wide;
-    const want = s.heading + (c.flip ? Math.PI : 0);
-    p.x = damp(p.x, gx, 1.5, dt); p.z = damp(p.z, gz, 1.5, dt); p.heading += angDiff(p.heading, want) * (1 - Math.exp(-1.6 * dt));
+    // Swing out first, then in, so our bow never cuts through the other hull.
+    const wide = (p.def.beam + s.def.beam) / 2 + 2.6, pd = portDir(s.heading), f = forward(s.heading), want = s.heading + (c.flip ? Math.PI : 0), skew = Math.abs(angDiff(p.heading, want));
+    const a = (p.x - s.x) * f.x + (p.z - s.z) * f.z, b = ((p.x - s.x) * pd.x + (p.z - s.z) * pd.z) * c.side;
+    const room = s.def.beam / 2 + 2.6 + Math.abs(Math.sin(skew)) * p.def.len / 2 + Math.abs(Math.cos(skew)) * p.def.beam / 2, clear = smooth(room * 0.6, room * 0.92, b);
+    let da = -a * clear, db = (Math.abs(a) > (s.def.len + p.def.len) / 2 + 1 ? wide : room) - b; const d = Math.hypot(da, db), k = Math.min(1 - Math.exp(-1.7 * dt), 9 * dt / (d || 1)); da *= k; db *= k * c.side;
+    p.x += f.x * da + pd.x * db; p.z += f.z * da + pd.z * db; p.heading += angDiff(p.heading, want) * (1 - Math.exp(-1.6 * dt)); p.steer = 0; p.yaw = damp(p.yaw, 0, 5, dt);
     p.speed = damp(p.speed, 0, 2.2, dt);
-    c.near = Math.hypot(p.x - gx, p.z - gz);
+    c.near = Math.hypot(a, b - wide);
     if (c.near < 3.5) {
       c.t += dt; const u = clamp(c.t / CLAIM_TIME, 0, 1);
       const total = s.prizeTotal, now = Math.floor(total * u + 0.001);
@@ -233,10 +235,12 @@ export class World {
   }
   addPlanks(kind, n) { this.hold[kind] = (this.hold[kind] || 0) + n; }
   takePlanks(n) { for (const k of Object.keys(this.hold)) { const g = Math.min(n, this.hold[k]); this.hold[k] -= g; n -= g; if (!this.hold[k]) delete this.hold[k]; if (n <= 0) return true; } return n <= 0; }
-  canPatch() { const p = this.player; return p.state === 'fight' && p.hull < p.maxHull - 0.2 && this.holdTotal() >= PATCH_COST; }
+  canPatch() { const p = this.player; return this.t >= (p.patchT || 0) && p.state === 'fight' && p.hull < p.maxHull - 0.2 && this.holdTotal() >= PATCH_COST; }
   patch() {
     const p = this.player; if (p.state !== 'fight') return false; if (p.hull >= p.maxHull - 0.2) { this.emit('nopatch', { why: 'sound' }); return false; }
     if (this.holdTotal() < PATCH_COST) { this.emit('nopatch', { why: 'planks' }); return false; }
+    if (this.t < (p.patchT || 0)) { this.emit('nopatch', { why: 'busy' }); return false; }
+    if (this.rivals().length) p.patchT = this.t + PATCH_REST; // the crew needs a moment between holes in a fight
     this.takePlanks(PATCH_COST); p.hull = Math.min(p.maxHull, p.hull + 1.5); p.holes.pop();
     if (p.hull >= p.maxHull - 0.2) p.holes = [];
     this.emit('patch', { ship: p }); return true;
@@ -300,6 +304,9 @@ export class World {
       if (q >= 1) continue;
       const push = (1 - q) * 9 * dt + 0.02; const na = a / ra / (q || 1), nc = (c / rc / (q || 1)) || 1;
       p.x += (f.x * na * 0.5 + pd.x * nc) * push * 1.6; p.z += (f.z * na * 0.5 + pd.z * nc) * push * 1.6;
+      // Both hulls give way, and our bow is turned aside so we never grind along.
+      const heavy = s.def.boss ? 0.1 : 0.7, out = Math.atan2(f.x * na + pd.x * nc, f.z * na + pd.z * nc); s.x -= (f.x * na * 0.5 + pd.x * nc) * push * heavy; s.z -= (f.z * na * 0.5 + pd.z * nc) * push * heavy;
+      p.heading += clamp(angDiff(p.heading, out), -1, 1) * (1 - q) * 1.6 * dt;
       if ((s.bumpT || -9) < this.t - 3) {
         s.bumpT = this.t; const facing = Math.abs(angDiff(p.heading, Math.atan2(-dx, -dz)));
         const ram = this.fit.bow === 'needle' && p.speed > 6.2 && facing < 0.95 && s.state === 'fight';
@@ -333,7 +340,7 @@ export class World {
 
   step(dt) {
     this.t += dt; const p = this.player;
-    this.sea.step(dt, p);
+    this.sea.step(dt, p); this.course = (this.course ?? p.heading) + angDiff(this.course ?? p.heading, p.heading) * Math.min(1, dt * 0.3);
     for (const k of [1, -1]) if (p.reload[k] > 0) { p.reload[k] -= dt; if (p.reload[k] <= 0) { p.reload[k] = 0; this.emit('loaded', { side: k }); } }
     p.braceAge += dt; if (p.brace > 0) { p.brace -= dt; if (p.brace <= 0) { p.brace = 0; p.braceRest = BRACE_REST; } } else if (p.braceRest > 0) p.braceRest = Math.max(0, p.braceRest - dt);
     if (p.gum > 0) p.gum -= dt; if (this.bell > 0) this.bell = Math.max(0, this.bell - dt); if (this.spin > 0) this.spin -= dt; if (p.sail > 0.6) this.ran += dt;
@@ -349,6 +356,7 @@ export class World {
         for (const k of [1, -1]) if (s.reload[k] > 0) s.reload[k] -= dt;
         if (s.state === 'fight') think(this, s, dt); else { s.steer = 0; s.tell = null; }
         if (s.def.fog) { const near = dist2d(s, p) < 21 ? 0.55 : 0.07; const want = s.state === 'fight' ? near : 1; s.reveal = s.flash > 0 ? 1 : damp(s.reveal, want, want > s.reveal ? 5 : 1.1, dt); if (s.flash > 0) s.flash -= dt; }
+        if (s.state === 'crippled') { const d = dist2d(s, p); if (d > 80 && d < 400) { const k = Math.min(5, (d - 80) * 0.2) * dt / d; s.x -= (s.x - p.x) * k; s.z -= (s.z - p.z) * k; } } // the current keeps a prize in reach
         if (s.state === 'sunk') { s.sink = Math.min(1, s.stateT / 5); if (s.stateT > 6.5) s.state = 'gone'; }
         if (s.state === 'claimed') { const d = dist2d(s, p) || 1; if (d < 55) { const k = Math.min(1, s.stateT) * 7 * dt / d; s.x += (s.x - p.x) * k; s.z += (s.z - p.z) * k; } }
         if (s.state === 'claimed' && s.stateT > 3) { s.speed = damp(s.speed, 2.5, 0.5, dt); if (s.stateT > 30 || dist2d(s, p) > 170) s.state = 'gone'; }

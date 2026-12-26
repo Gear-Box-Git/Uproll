@@ -10,12 +10,16 @@ function steerTo(s, heading, gain = 2.2) { s.steer = clamp(angDiff(s.heading, he
 function circle(w, s, D) {
   const p = w.player, d = dist2d(s, p), to = Math.atan2(p.x - s.x, p.z - s.z);
   if (!s.ai.tan) s.ai.tan = Math.abs(angDiff(s.heading, to + Math.PI / 2)) < Math.PI / 2 ? 1 : -1;
+  // Two ships can chase each other's tails for ever. If no gun has borne for a while, go about.
+  if (w.target(s, 1) || w.target(s, -1) || !s.ai.boreT) s.ai.boreT = w.t; else if (w.t - s.ai.boreT > 5) { s.ai.boreT = w.t; s.ai.tan = -s.ai.tan; }
   const close = clamp((d - D) / 26, -0.85, 1.25);
+  s.ai.throttle *= 1 + clamp((d - D - 18) / 60, 0, 0.35); // hurries back into the fight
   steerTo(s, to + s.ai.tan * (Math.PI / 2 - close));
 }
 /** Hold a place on one side of the player, matching course. */
 function station(w, s, side, D) {
-  const p = w.player, pd = portDir(p.heading), f = forward(p.heading);
+  // They hold to the course you were on, so a hard turn leaves them out of place.
+  const p = w.player, h = w.course ?? p.heading, pd = portDir(h), f = forward(h);
   const gx = p.x + pd.x * side * D + f.x * 4, gz = p.z + pd.z * side * D + f.z * 4;
   const dx = gx - s.x, dz = gz - s.z, d = Math.hypot(dx, dz);
   const k = clamp(d / 34, 0, 1);
@@ -23,17 +27,30 @@ function station(w, s, side, D) {
   steerTo(s, near); s.ai.throttle = clamp(0.35 + d / 30 + p.speed / 22, 0.4, 1.12);
 }
 
+/** Bear away if the next few seconds would bring the two hulls together. */
+function shy(w, s) {
+  const p = w.player, a = forward(s.heading), b = forward(p.heading), x = s.x - p.x, z = s.z - p.z, vx = a.x * s.speed - b.x * p.speed, vz = a.z * s.speed - b.z * p.speed;
+  const room = (s.def.len + p.def.len) * 0.5 + 6, t = clamp(-(x * vx + z * vz) / (vx * vx + vz * vz + 0.01), 0, 4), mx = x + vx * t, mz = z + vz * t, miss = Math.hypot(mx, mz);
+  if (miss >= room || Math.hypot(x, z) > 70) return;
+  const k = 1 - miss / room, away = miss > 1.5 ? Math.atan2(mx, mz) : s.heading + Math.PI / 2; let turn = angDiff(s.heading, away);
+  if (Math.abs(turn) > 2.6) turn = Math.sign(s.steer || 1) * 2.6;
+  s.steer = clamp(s.steer * (1 - k) + clamp(turn * 2.2, -1, 1) * Math.min(1, k * 2.2), -1, 1);
+  if (Math.abs(turn) > 1.2) s.ai.throttle *= 1 - 0.45 * k; else s.ai.throttle *= 1 + 0.25 * k;
+}
+
 function gunnery(w, s, dt) {
   const n = w.gunCount(s); if (!n || s.stun > 0) { s.tell = null; return; }
   if (s.tell) {
     s.tell.t -= dt;
     if (s.tell.t <= 0) {
-      const side = s.tell.side; s.tell = null; w.fire(s, side); s.reload[side] = s.def.reload * w.r.range(0.95, 1.15); s.reload[-side] = Math.max(s.reload[-side], 3.2);
+      const side = s.tell.side; s.tell = null; w.fire(s, side); s.ai.shotT = w.t; s.reload[side] = s.def.reload * w.r.range(0.95, 1.15); s.reload[-side] = Math.max(s.reload[-side], 3.2);
       if (s.def.fog) s.flash = 1.9; s.ai.waited = 0; s.ai.shots = (s.ai.shots || 0) + 1;
       if (w.r() < (s.ai.weave ?? 0.45)) s.ai.tan = -(s.ai.tan || 1);
     }
     return;
   }
+  // Rivals take turns, so there is always time to read one volley before the next.
+  if (w.rivals().some((o) => o !== s && (o.tell || w.t - (o.ai.shotT ?? -9) < 1.4))) return;
   for (const side of [1, -1]) {
     if (s.reload[side] > 0 || w.target(s, side) !== w.player || dist2d(s, w.player) > RANGE * 0.86) continue;
     if (w.tutor && !w.player.firedT) return;
@@ -47,7 +64,8 @@ function gunnery(w, s, dt) {
 
 const minds = {
   snipe(w, s, dt) {
-    const left = s.def.flee ? s.def.flee - s.age : 99;
+    // It bolts once the fight has gone on a while and nobody is troubling it.
+    const left = s.def.flee ? Math.max(s.def.flee - s.age, 22 - (w.t - (s.hurtT ?? w.t - s.age))) : 99;
     if (s.def.flee && left < 0 && s.sails > s.maxSails * 0.3 && !w.tutor) {
       if (!s.ai.run) { s.ai.run = true; w.emit('running', { ship: s }); }
       steerTo(s, Math.atan2(s.x - w.player.x, s.z - w.player.z)); s.ai.throttle = 1.2;
@@ -75,7 +93,8 @@ const minds = {
   },
   bakery(w, s, dt) {
     const p = w.player, d = dist2d(s, p);
-    if (s.captain) circle(w, s, 46); else { const away = Math.atan2(s.x - p.x, s.z - p.z); steerTo(s, d < 95 ? away + Math.sin(s.age * 0.25) * 0.9 : away + Math.PI / 2); s.ai.throttle = d > 110 ? 0.5 : 1; }
+    // It keeps its distance in a wide curve, so its side is always there to shoot at.
+    circle(w, s, s.captain ? 46 : s.def.dist);
     s.ai.toss = (s.ai.toss ?? 4) - dt;
     if (s.ai.toss <= 0 && d < 100 && s.stun <= 0) {
       s.ai.toss = w.r.range(4.6, 6.4) + (s.captain ? 2.5 : 0) + (s.guns <= 0 ? 6 : 0); const f = forward(p.heading), pd = portDir(p.heading), T = 2.6;
@@ -134,5 +153,5 @@ export function think(w, s, dt) {
   if (s.ai.hold) { // out on the horizon, waiting to be chosen
     circle(w, s, 150); s.ai.throttle = 0.45; return;
   }
-  s.ai.throttle = 1; minds[s.kind](w, s, dt);
+  s.ai.throttle = 1; minds[s.kind](w, s, dt); shy(w, s);
 }

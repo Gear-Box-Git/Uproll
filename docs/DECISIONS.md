@@ -11,3 +11,5 @@
 9. **Every fourth ship in a water is its captain,** and beating it opens the next water.
 10. **Extra parts.** The concept lists six. Hush, its captain and the Bakery captain needed something to win, so there are three more: Feather keel, Fog bell and Sourdough shot.
 11. **After the boss:** the Long Way Round (every leg a new water), rematches, and a rising tide that makes everyone tougher.
+12. **The rival is always on the left of the picture.** Swapping shoulders as a ship passed ahead hid it behind our own sails at the worst moment.
+13. **One patch every six seconds while a rival is about,** so a full hold is not a second hull.
