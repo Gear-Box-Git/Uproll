@@ -90,7 +90,7 @@ export class Voyage {
       const live = w.live();
       for (const s of live) {
         const d = dist2d(s, p);
-        s.farT = d > (s.state === 'crippled' ? (w.rivals().length ? 1e9 : 150) : s.ai.run ? 115 : 165) ? (s.farT || 0) + dt : 0;
+        s.farT = d > (s.state === 'crippled' ? (w.rivals().length ? 1e9 : 150) : s.ai.run ? 125 : 165) ? (s.farT || 0) + dt : 0;
         // A chase that goes nowhere ends: a runner left unhit for 40 seconds is away.
         s.runT = s.ai.run && d > 50 && w.t - (s.hurtT ?? -99) > 1 ? (s.runT || 0) + dt : 0;
         if (s.farT > 3 || s.runT > 40) { s.state = 'gone'; w.emit('escaped', { ship: s, was: s.sails <= 0 && s.guns <= 0 }); }

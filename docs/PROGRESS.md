@@ -17,3 +17,4 @@
 - Rivals steer clear of us, take turns to fire, go about if nobody's guns have borne for five seconds, and hurry back if they fall behind. A Snipe only bolts when left alone.
 - Ropes swing our ship out before drawing it in, at a gentle speed. Before, it could cut through the prize.
 - Going home in the middle of a fight takes a long, steady run at the light. Robots kept leaving captains by accident.
+- Second pass, picture by picture against the concept art: ragged hull foam and streaked wakes, fatter foam crescents, clean two-tone shadows, chunky crew who haul, duck at the rail and cheer, masts that snap and leave sails draped over the rail, holes that pour water, a brush cabin for the Combs, candles for Hush, a loaf shop for the Bakery, gold for captains, and a harbour crane that rolls along the quay.
