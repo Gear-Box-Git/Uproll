@@ -1,7 +1,7 @@
 // Sky, clouds, islands and light for each water.
 import * as THREE from 'three';
 import { Kit } from './geo.js';
-import { toon, C } from './materials.js';
+import { toon, shared, C } from './materials.js';
 import { rng } from '../sim/util.js';
 
 export const LOOKS = {
@@ -15,7 +15,7 @@ export const LOOKS = {
 export const WATER_LOOK = { nursery: ['day', 'gold', 'dusk'], chopwater: ['brisk', 'brisk', 'gold'], crossing: ['gold', 'dusk', 'dusk'], pan: ['mist', 'mist', 'mist'], deep: ['night', 'night', 'night'] };
 /** Islands share one material so the hour can tint them: rock goes plum at dusk and blue at night. */
 export const landMat = toon();
-const TINT = { day: '#ffffff', brisk: '#f6fbf6', gold: '#f3dcd6', dusk: '#b794cf', mist: '#e6eef2', night: '#7377c6' };
+const TINT = { day: '#ffffff', brisk: '#f6fbf6', gold: '#f3dcd6', dusk: '#cdb2ee', mist: '#e6eef2', night: '#7377c6' };
 const keys = ['sky', 'cloud', 'sea'];
 export function blendLook(a, b, t) {
   const A = LOOKS[a], B = LOOKS[b], mix = (x, y) => new THREE.Color(x).lerp(new THREE.Color(y), t), o = {};
@@ -37,7 +37,7 @@ export class Sky {
       const back = hump(1, 18), front = hump(0.94, -8); back.material = this.cm[0]; front.material = this.cm[1]; front.scale.y = 0.8; back.renderOrder = -8; front.renderOrder = -7; g.add(back, front); g.position.set(Math.sin(a) * 2300, 18 + r() * 60, Math.cos(a) * 2300); g.lookAt(0, g.position.y, 0); this.clouds.add(g); }
     this.moonM = new THREE.MeshBasicMaterial({ color: '#fff1c0', fog: false, transparent: true, depthWrite: false }); this.moon = new THREE.Mesh(new THREE.CircleGeometry(150, 26), this.moonM); this.moon.renderOrder = -9; this.group.add(this.moon);
     const sg = new THREE.BufferGeometry(), sp = []; for (let i = 0; i < 130; i++) { const a = r() * 6.283, y = 0.16 + r() * 0.8, q = Math.sqrt(1 - y * y); sp.push(Math.sin(a) * q * 2700, y * 2700, Math.cos(a) * q * 2700); } sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); this.starM = new THREE.PointsMaterial({ color: '#cfd6ff', size: 3, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false }); this.stars = new THREE.Points(sg, this.starM); this.stars.renderOrder = -9; this.group.add(this.stars);
-    this.sun = new THREE.DirectionalLight('#fff', 1); this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -72; sc.right = sc.top = 72; sc.near = 10; sc.far = 420; this.sun.shadow.bias = -0.0026; this.sun.shadow.normalBias = 0.2; this.sun.shadow.radius = 2.4; scene.add(this.sun, this.sun.target); this.amb = new THREE.AmbientLight('#fff', 1); scene.add(this.amb); this.scene = scene; scene.fog = new THREE.Fog('#fff', 1000, 5000);
+    this.sun = new THREE.DirectionalLight('#fff', 1); this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -72; sc.right = sc.top = 72; sc.near = 10; sc.far = 420; this.sun.shadow.bias = -0.0026; this.sun.shadow.normalBias = 0.2; scene.add(this.sun, this.sun.target); this.amb = new THREE.AmbientLight('#fff', 1); scene.add(this.amb); this.scene = scene; scene.fog = new THREE.Fog('#fff', 1000, 5000);
   }
   apply(L, sea) {
     this.L = L; L.sky.forEach((c, i) => this.u.c.value[i].copy(c)); this.cm[0].color.copy(L.cloud[0]); this.cm[1].color.copy(L.cloud[1]);
@@ -48,18 +48,18 @@ export class Sky {
     if (!this.L) return; const n = this.L.near * (1 - k) + 14 * k, f = this.L.far * (1 - k) + 95 * k; this.scene.fog.near = n; this.scene.fog.far = f; sea.u.uFog.value.set(n, f); }
   update(cam, focus, dt, moonAt) {
     this.group.position.set(cam.x, 0, cam.z); this.clouds.rotation.y += dt * 0.0016; const d = this.L.dir; const T = 0.14; const fx = Math.round(focus.x / T) * T, fz = Math.round(focus.z / T) * T; this.sun.target.position.set(fx, 0, fz); const l = Math.hypot(...d); this.sun.position.set(fx + d[0] / l * 170, d[1] / l * 170, fz + d[2] / l * 170);
-    const a = moonAt ?? 0.6; this.moon.position.set(Math.sin(a) * 2200, 620, Math.cos(a) * 2200); this.moon.lookAt(cam.x, cam.y, cam.z); }
+    const a = moonAt ?? 0.6; this.moon.position.set(Math.sin(a) * 2200, 500, Math.cos(a) * 2200); this.moon.lookAt(cam.x, cam.y, cam.z); }
 }
 
 /** A flat-topped rock with green domes and a skirt of sand. */
 export function island(seed = 1, scale = 1, dark = 0) {
   const r = rng(seed), k = new Kit(), n = 11; const ring = (R, y, j) => Array.from({ length: n }, (_, i) => { const a = i / n * 6.283, q = R * (0.86 + 0.28 * Math.abs(Math.sin(i * 2.3 + j + seed))); return [Math.sin(a) * q * 1.3, y, Math.cos(a) * q]; });
-  const rock = (R, h, x, z, s2) => { const A = ring(R * 1.06, 0, s2), B = ring(R * 0.92, h, s2), T = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; T.push([A[i], A[j], B[j], C.rock], [A[i], B[j], B[i], C.rock]); } const m = new Kit(); m.tris(T); const g = m.geometry(); g.translate(x, 0, z); k.parts.push(g); k.dome(R * 1.12, C.green, { p: [x, h - 0.6, z], s: [1.32, 0.56, 1.04], seg: 13 }); k.cyl(R * 1.1, R * 1.04, 2.2, C.greenD, { p: [x, h - 0.9, z], s: [1.32, 1, 1.04], seg: 13 }); };
+  const rock = (R, h, x, z, s2) => { const A = ring(R * 1.06, 0, s2), B = ring(R * 0.92, h, s2), T = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; T.push([A[i], A[j], B[j], C.rock], [A[i], B[j], B[i], C.rock]); } const m = new Kit(); m.tris(T); const g = m.geometry(); g.translate(x, 0, z); k.parts.push(g); const G = new THREE.SphereGeometry(R * 1.08, 9, 5, s2, Math.PI * 2, 0, Math.PI / 2); k.add(G, C.green, { p: [x, h - 0.3, z], s: [1.32, 0.66, 1.04] }); k.cyl(R * 1.08, R * 0.98, 1.3, C.greenD, { p: [x, h - 0.9, z], r: [0, s2, 0], s: [1.32, 1, 1.04], seg: 9 }); };
   rock(15, 15 + r() * 8, 0, 0, 1); rock(9, 7 + r() * 5, -17 - r() * 4, 6, 2); if (r() > 0.3) rock(6.5, 4 + r() * 3, 18 + r() * 5, 4, 3);
   k.cyl(33, 36, 1.8, C.sandy, { p: [0, 0.2, 2], s: [1.1, 1, 0.72], seg: 15 }); const m = k.mesh(landMat); m.scale.setScalar(scale); return m;
 }
 export function lighthouse() {
-  const g = new THREE.Group(), base = island(5, 0.95); g.add(base); const k = new Kit(), y = 21; k.cyl(2.9, 4.4, 26, C.stone, { p: [0, y + 11, 0], seg: 12 }).cyl(4.4, 3.4, 2, '#cbb9d6', { p: [0, y + 24.6, 0], seg: 12 }).cone(4.7, 7, C.redL, { p: [0, y + 35.4, 0], seg: 12 }).cyl(4.8, 4.3, 0.9, C.cream, { p: [0, y + 31.8, 0], seg: 12 }); g.add(k.mesh(landMat));
+  const g = new THREE.Group(), base = island(5, 0.95); g.add(base); const k = new Kit(), y = 21; k.cyl(2.9, 4.4, 26, C.stone, { p: [0, y + 11, 0], seg: 12 }).cyl(4.4, 3.4, 2, '#cbb9d6', { p: [0, y + 24.6, 0], seg: 12 }).cone(4.7, 7, C.redL, { p: [0, y + 35.4, 0], seg: 12 }).cyl(4.8, 4.3, 0.9, C.cream, { p: [0, y + 31.8, 0], seg: 12 }); g.add(k.mesh(shared));
   const l = new Kit(); l.cyl(3.9, 3.9, 5.6, '#fff3bf', { p: [0, y + 28.4, 0], seg: 14 }); g.add(l.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), false));
-  const beamG = new THREE.Group(); beamG.position.y = y + 28.4; const bg = new THREE.BufferGeometry(), N = 10, bp = [], bc = [], bi = []; for (let i = 0; i <= N; i++) { const z = 4 + i * 26, h = 2 + i * 2.6, al = 0.42 * Math.pow(1 - i / N, 1.4); bp.push(0, h, -z, 0, -h, -z, h, 0, -z, -h, 0, -z); for (let k = 0; k < 4; k++) bc.push(1, 0.92, 0.66, al); if (i < N) for (const o of [0, 2]) { const q = i * 4 + o; bi.push(q, q + 1, q + 4, q + 1, q + 5, q + 4); } } bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 4)); bg.setIndex(bi); const bm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }); for (const s of [0, Math.PI]) { const b = new THREE.Mesh(bg, bm); b.rotation.y = s; beamG.add(b); } g.add(beamG); g.userData.beam = beamG; return g;
+  const beamG = new THREE.Group(); beamG.position.y = y + 28.4; const bg = new THREE.BufferGeometry(), N = 10, bp = [], bc = [], bi = []; for (let i = 0; i <= N; i++) { const z = 4 + i * 26, h = 2 + i * 2.6, al = 0.3 * Math.pow(1 - i / N, 1.4); bp.push(0, h, -z, 0, -h, -z, h, 0, -z, -h, 0, -z); for (let k = 0; k < 4; k++) bc.push(1, 0.92, 0.66, al); if (i < N) for (const o of [0, 2]) { const q = i * 4 + o; bi.push(q, q + 1, q + 4, q + 1, q + 5, q + 4); } } bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 4)); bg.setIndex(bi); const bm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }); for (const s of [0, Math.PI]) { const b = new THREE.Mesh(bg, bm); b.rotation.y = s; beamG.add(b); } g.add(beamG); g.userData.beam = beamG; return g;
 }

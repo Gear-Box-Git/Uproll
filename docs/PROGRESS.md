@@ -7,3 +7,4 @@
 
 ## 2. Pictures
 - Sea, sky, ships and effects are all built in code. First screenshots sat close to the concept, but shade tones were too dark and shadows were striped. Both fixed.
+- Second pass, picture by picture against the concept art: ragged hull foam and streaked wakes, fatter foam crescents, clean two-tone shadows, chunky crew who haul, duck at the rail and cheer, masts that snap and leave sails draped over the rail, holes that pour water, a brush cabin for the Combs, candles for Hush, a loaf shop for the Bakery, gold for captains, and a harbour crane that rolls along the quay.

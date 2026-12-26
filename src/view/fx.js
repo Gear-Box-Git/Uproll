@@ -15,7 +15,8 @@ const R = Math.random, rr = (a, b) => a + (b - a) * R();
 export class Fx {
   constructor(scene) {
     this.puff = new Pool(scene, new THREE.IcosahedronGeometry(1, 2), 420, { shadow: true }); this.box = new Pool(scene, flat(new THREE.BoxGeometry(1, 1, 1)), 420, { shadow: true }); this.drop = new Pool(scene, new THREE.IcosahedronGeometry(1, 1), 420);
-    const sp = flat(new THREE.ConeGeometry(0.42, 1, 5)); sp.translate(0, 0.5, 0); this.spike = new Pool(scene, sp, 260); this.star = new Pool(scene, starGeo(), 40, { basic: true }); this.dash = new Pool(scene, flat(new THREE.BoxGeometry(1, 1, 1)), 420, { basic: true }); this.ball = new Pool(scene, new THREE.IcosahedronGeometry(1, 2), 90, { shadow: true }); this.still = new Pool(scene, flat(new THREE.BoxGeometry(1, 1, 1)), 400, { shadow: true }); this.flame = new Pool(scene, flat(new THREE.IcosahedronGeometry(1, 0)), 90, { basic: true });
+    const sp = flat(new THREE.LatheGeometry([[0.3, 0], [0.5, 0.36], [0.4, 0.66], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 6)); // a fat petal of water
+    this.spike = new Pool(scene, sp, 260); this.star = new Pool(scene, starGeo(), 40, { basic: true }); this.dash = new Pool(scene, flat(new THREE.BoxGeometry(1, 1, 1)), 420, { basic: true }); this.ball = new Pool(scene, new THREE.IcosahedronGeometry(1, 2), 90, { shadow: true }); this.still = new Pool(scene, flat(new THREE.BoxGeometry(1, 1, 1)), 400, { shadow: true }); this.flame = new Pool(scene, flat(new THREE.IcosahedronGeometry(1, 0)), 90, { basic: true });
     this.pools = [this.puff, this.box, this.drop, this.spike, this.star, this.dash, this.flame]; this.wait = [];
   }
   later(t, fn) { this.wait.push([t, fn]); }
@@ -25,8 +26,8 @@ export class Fx {
   flash(p, dir, size = 1) { this.flame.add({ x: p.x + dir.x * 0.6, y: p.y, z: p.z + dir.z * 0.6, vx: dir.x * 6, vy: 0, vz: dir.z * 6, r: 0.95 * size, life: 0.13, t: 0, c: '#ff7b3a', sx: 1.7 }); this.flame.add({ x: p.x, y: p.y, z: p.z, vx: dir.x * 8, vy: 0.4, vz: dir.z * 8, r: 0.6 * size, life: 0.1, t: 0, c: '#ffd74e' }); }
   puffUp(p, size = 1, c = '#fdf3de', v = 2.6, life = 1) { this.puff.add({ x: p.x, y: p.y, z: p.z, vx: rr(-0.4, 0.4), vy: v, vz: rr(-0.4, 0.4), drag: 0.6, r: size * rr(0.6, 1), life: life * rr(0.8, 1.2), t: 0, c, grow: 1 }); }
   splash(p, size = 1) {
-    const n = 7, a0 = R() * 6; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283; this.spike.add({ x: p.x + Math.sin(a) * 0.85 * size, y: p.y - 0.3, z: p.z + Math.cos(a) * 0.85 * size, h: rr(2.6, 4.2) * size * (i % 2 ? 0.75 : 1), w: 1.05 * size, a, tilt: 0.24, life: rr(0.6, 0.78), t: -R() * 0.05, c: i % 3 ? '#fbfcff' : '#bfe4fb' }); }
-    this.spike.add({ x: p.x, y: p.y - 0.3, z: p.z, h: 4.7 * size, w: 1.2 * size, a: 0, tilt: 0, life: 0.74, t: -0.03, c: '#e9f3ff' });
+    const n = 8, a0 = R() * 6; for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283; this.spike.add({ x: p.x + Math.sin(a) * 1.05 * size, y: p.y - 0.3, z: p.z + Math.cos(a) * 1.05 * size, h: rr(3, 4) * size * (i % 2 ? 0.72 : 1), w: rr(1.25, 1.5) * size, a, tilt: 0.2, life: rr(0.64, 0.82), t: -R() * 0.05, c: i % 3 ? '#fbfcff' : '#c6e7fc' }); }
+    this.spike.add({ x: p.x, y: p.y - 0.3, z: p.z, h: 4.4 * size, w: 1.5 * size, a: 0, tilt: 0, life: 0.76, t: -0.03, c: '#e3f1fe' });
     for (let i = 0; i < 8; i++) { const a = R() * 6.283; this.drop.add({ x: p.x, y: p.y + 1.5, z: p.z, vx: Math.sin(a) * rr(1, 4.5), vy: rr(6, 12) * Math.sqrt(size), vz: Math.cos(a) * rr(1, 4.5), g: 22, r: rr(0.14, 0.34) * size, life: rr(0.6, 0.95), t: 0, c: '#f8fbff' }); }
   }
   spray(p, dir, n = 3, c = '#f8fbff') { for (let i = 0; i < n; i++) this.drop.add({ x: p.x, y: p.y, z: p.z, vx: dir.x * rr(1, 4) + rr(-1, 1), vy: rr(2, 6), vz: dir.z * rr(1, 4) + rr(-1, 1), g: 15, r: rr(0.15, 0.4), life: rr(0.4, 0.7), t: 0, c }); }
@@ -46,7 +47,7 @@ export class Fx {
         if (p.vx !== undefined) { if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vz *= k; } if (p.g) p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
         D.position.set(p.x, p.y, p.z); D.rotation.set(0, 0, 0); let s = p.r || 1;
         if (P === this.puff) { s *= u < 0.25 ? 0.45 + 0.55 * Math.sin(u / 0.25 * 1.57) : Math.pow(1 - (u - 0.25) / 0.75, 0.7) * 1.05; D.scale.setScalar(Math.max(0.001, s)); }
-        else if (P === this.spike) { const k = Math.sin(Math.PI * Math.pow(u, 0.62)); D.scale.set(p.w * (1 - u * 0.4), Math.max(0.01, p.h * k), p.w * (1 - u * 0.4)); D.rotation.set(Math.cos(p.a) * p.tilt, 0, -Math.sin(p.a) * p.tilt); }
+        else if (P === this.spike) { const k = Math.min(1, u * 6) * (1 - Math.pow(Math.max(0, (u - 0.35) / 0.65), 1.7)); D.scale.set(p.w * (1 - u * u * 0.6), Math.max(0.01, p.h * k), p.w * (1 - u * u * 0.6)); D.rotation.set(Math.cos(p.a) * p.tilt, 0, -Math.sin(p.a) * p.tilt); }
         else if (P === this.star) { D.quaternion.copy(cam.quaternion); D.rotateZ(p.spin); D.scale.setScalar(s * (0.6 + 0.6 * Math.sin(u * 2.6))); }
         else if (P === this.dash) { Vv.set(p.dx, p.dy, p.dz).normalize(); D.quaternion.setFromUnitVectors(Z, Vv); D.scale.set(p.sx * (1 - u), p.sy * (1 - u), p.sz * (1 - u * 0.6)); }
         else if (P === this.box) { D.rotation.set(p.rx + p.ax * p.t, p.ry + p.ay * p.t, 0); const k = Math.min(1, (1 - u) * 4); D.scale.set(p.sx * k, p.sy * k, p.sz * k); if (p.y < sea.height(p.x, p.z) * calm - 0.2 && !p.wet) { p.wet = true; p.t = p.life; } }

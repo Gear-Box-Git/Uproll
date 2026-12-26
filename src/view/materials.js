@@ -6,6 +6,8 @@ export const gradientMap = new THREE.DataTexture(ramp, 32, 1); gradientMap.minFi
 
 // Cast shadows use the same two tones, so squeeze their soft edge down to a clean line.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap.*(?= : 1\.0;)/, (m) => `smoothstep( 0.35, 0.65, ${m} )`);
+// The filtered lookup gives smooth curves instead of a comb of little steps.
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('#if defined( SHADOWMAP_TYPE_PCF )', '#if defined( SHADOWMAP_TYPE_NONE )').replace('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', '#elif defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_PCF_SOFT )');
 export const toon = (o = {}) => new THREE.MeshToonMaterial({ gradientMap, vertexColors: true, ...o });
 /** Everything built with vertex colours can share this one material. */
 export const shared = toon();
