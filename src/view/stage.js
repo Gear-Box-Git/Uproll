@@ -104,7 +104,7 @@ export class Stage {
     const p = w.player, k = this.look; const rel = angDiff(p.heading, k.yaw), sw = Math.pow(Math.abs(Math.sin(rel)), 0.8), back = Math.cos(rel) < 0 ? 1 : 0; this.lookNow = k.yaw;
     const d = { x: Math.sin(k.yaw), z: Math.cos(k.yaw) }, right = { x: -d.z, z: d.x }; const claim = w.claim ? 1 : 0; this.claimK = damp(this.claimK || 0, claim, 1.6, dt); const boss = w.ships.some((s) => s.def.boss && s.state !== 'gone' && !s.ai.hold) ? 1 : 0; this.bossK = damp(this.bossK || 0, boss, 1, dt);
     this.duckCam = damp(this.duckCam, p.brace > 0 ? 1 : 0, p.brace > 0 ? 9 : 4, dt);
-    const dist = lerp(31, 27, sw) - this.duckCam * 5 + this.claimK * 7 + this.bossK * 4, h = lerp(15.5, 12, sw) - this.duckCam * 2.5 + this.claimK * 7 + this.bossK * 2; const sideShift = lerp(-4.5, 0, sw); const f = forward(p.heading); const aft = -15 * sw, aim = -2 * sw;
+    const dist = lerp(32, 35, sw) - this.duckCam * 5 + this.claimK * 7 + this.bossK * 4, h = lerp(15.5, 14, sw) - this.duckCam * 2.5 + this.claimK * 7 + this.bossK * 2; const sideShift = lerp(-4.5, 0, sw); const f = forward(p.heading); const aft = -13 * sw, aim = -2 * sw;
     const py = w.sea.height(p.x, p.z) * this.calm * 0.55;
     const ex = p.x - d.x * dist + right.x * sideShift + f.x * aft, ez = p.z - d.z * dist + right.z * sideShift + f.z * aft; let ey = py + h - k.pitch * 16; ey = Math.max(ey, w.sea.height(ex, ez) * this.calm + 3.5);
     const E = V(ex, ey, ez), A = V(p.x + d.x * lerp(26, 44, sw) + right.x * sideShift + f.x * aim, py + lerp(4.6, 4.2, sw) + k.pitch * 22 - this.claimK * 3, p.z + d.z * lerp(26, 44, sw) + right.z * sideShift + f.z * aim);

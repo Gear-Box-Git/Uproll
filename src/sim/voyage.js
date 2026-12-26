@@ -14,7 +14,7 @@ export class Voyage {
     this.water = this.open ? (resume?.water || 'nursery') : water;
     const w = this.world = new World(this.water, seed);
     w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile);
-    w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
+    w.sting = { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.45, deep: 1.5 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
     this.phase = 'out'; this.t = 0; this.light = { x: 62, z: -46, rise: 1 }; this.next = []; this.bossDown = false; this.far = 0; this.done = false; this.first = true;
     if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 }); this.offer(); }
     else { this.meet(0, 118, 0.1); this.phase = 'out'; }
@@ -64,7 +64,9 @@ export class Voyage {
     if (this.phase === 'out' || this.phase === 'fight') {
       const k = ld > SIGHT ? SIGHT / ld : 1; this.light.x = p.x + lx * k; this.light.z = p.z + lz * k;
       // The harbour stays open all through a fight, once you have something to bring.
-      if (ld < HOME_AT && this.t > 25 && !w.claim) return this.finish('home');
+      // ...but only for a captain who means it: pointed at the light, with cause to go.
+      const bound = ld < HOME_AT + 25 && !w.claim && (w.holdTotal() > 0 || p.hull < p.maxHull * 0.5) && Math.abs(angDiff(p.heading, Math.atan2(lx, lz))) < 0.6;
+      this.bound = bound ? (this.bound || 0) + dt : 0; if (ld < HOME_AT && this.bound > 1.2) return this.finish('home');
       if (ld < HOME_AT) { const q = HOME_AT / ld; this.light.x = p.x + lx * q; this.light.z = p.z + lz * q; }
     } else if (this.phase === 'choice') {
       if (ld < HOME_AT) return this.finish('home');
@@ -107,7 +109,7 @@ export class Voyage {
         w.emit('captainDown', { kind, first, opened });
       }
     }
-    if (this.open) { const o = WATER_ORDER.filter((k) => k !== this.water); this.water = w.r.pick(o); w.sea.set(this.water); w.emit('water', { water: this.water }); }
+    if (this.open) { const o = WATER_ORDER.filter((k) => k !== this.water); this.water = w.r.pick(o); w.sea.set(this.water); w.sting = 1.3; w.emit('water', { water: this.water }); }
     this.offer();
   }
   finish(how) {

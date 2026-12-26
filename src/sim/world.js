@@ -40,7 +40,7 @@ export class World {
       if (kind === 'snipe') def.lean = 0.75;
     }
     const k = tough * (1 + 0.1 * leg);
-    def.hull *= k; def.sails *= k; def.gunHp *= k; def.dmg *= 1 + (k - 1) * 0.7;
+    def.hull *= k; def.sails *= k; def.gunHp *= k; def.dmg *= (1 + 0.14 * leg) * (1 + (tough - 1) * 0.7) * (this.sting || 1);
     const s = makeShip(def, x, z, heading);
     s.speed = def.speed * 0.8; s.captain = !!def.captain; s.tough = tough;
     s.reload[1] = s.reload[-1] = 3 + this.r() * 2;
