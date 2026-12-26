@@ -18,3 +18,7 @@
 - Ropes swing our ship out before drawing it in, at a gentle speed. Before, it could cut through the prize.
 - Going home in the middle of a fight takes a long, steady run at the light. Robots kept leaving captains by accident.
 - Second pass, picture by picture against the concept art: ragged hull foam and streaked wakes, fatter foam crescents, clean two-tone shadows, chunky crew who haul, duck at the rail and cheer, masts that snap and leave sails draped over the rail, holes that pour water, a brush cabin for the Combs, candles for Hush, a loaf shop for the Bakery, gold for captains, and a harbour crane that rolls along the quay.
+## 3. First ten minutes and menus
+- `tools/newcomer.mjs` plays the first voyage badly on purpose: sails away, never fires, never braces, sinks instead of claiming, ignores the choice. Lessons are now a list in order of urgency that return if ignored and always name the key for the device in use.
+- A key that closed a menu also counted as an order in the same frame, so Space on "Carry on" braced the ship. Fixed, and `tools/menus.mjs` now guards against it.
+- Steering straight at a wreck at full sail circled it for ever, because the pickup reach was smaller than the turning circle. Reach is wider and the choice waits up to 20 seconds while planks are floating nearby.

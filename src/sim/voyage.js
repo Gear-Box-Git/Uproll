@@ -98,8 +98,8 @@ export class Voyage {
       // Hauling is noisy. Out in richer water it can bring company.
       if (w.claim && this.leg >= 1 && !this.noise && !w.claim.ship.def.boss && w.claim.t > 0.6) { this.noise = true; if (w.r() < 0.3) { const a = p.heading + Math.PI * w.r.range(0.7, 1.3); const s = w.spawn('snipe', p.x + Math.sin(a) * 120, p.z + Math.cos(a) * 120, a + Math.PI, { leg: this.leg }); s.reload[1] = s.reload[-1] = 1.5; w.emit('intruder', { ship: s }); } }
       if (!w.live().length && !w.claim && p.state === 'fight') {
-        // A boss leaves no choice to scoop planks in, so give more time for it here.
-        const wait = !w.floats.length ? 1.6 : this.next.some((s) => s.def.boss) ? 9 : 3.2;
+        // Wait while there are planks close enough to scoop. A boss has no choice to follow, so she waits less.
+        const wait = !w.floats.some((f) => dist2d(f, p) < 90) ? 1.6 : this.next.some((s) => s.def.boss) ? 9 : 20;
         this.calm = (this.calm || 0) + dt; if (this.calm > wait) { this.calm = 0; this.closeFight(); }
       } else this.calm = 0;
     }

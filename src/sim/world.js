@@ -321,7 +321,7 @@ export class World {
     }
   }
   stepFloats(dt) {
-    const p = this.player; const scoop = this.fit.bow === 'ladle' ? (p.sail > 0.6 ? 26 : 13) : 9;
+    const p = this.player; const scoop = this.fit.bow === 'ladle' ? (p.sail > 0.6 ? 28 : 19) : 15; // wider than a full-sail turn, or you circle the wreck for ever
     for (const f of this.floats) {
       f.t += dt; const d = dist2d(p, f);
       if (f.t > 1.2 && d < scoop && p.state === 'fight') { f.pull = (f.pull || 0) + dt; const u = Math.min(1, f.pull * 1.6); f.x = damp(f.x, p.x, 2 + u * 7, dt); f.z = damp(f.z, p.z, 2 + u * 7, dt); if (d < 4.2 || f.pull > 1.2) { f.dead = true; this.addPlanks(f.kind, f.n); this.emit('scoop', { n: f.n, kind: f.kind, x: f.x, z: f.z }); } }

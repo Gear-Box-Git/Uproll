@@ -1,0 +1,24 @@
+// Plays the first voyage with real key and mouse presses, the way a newcomer might, and writes
+// down everything the game says. node tools/newcomer.mjs good|runaway|idle|low|sinker|nobrace|ignore|pad [--shots]
+import { game } from './play.mjs';
+const how = process.argv[2] || 'good', shots = process.argv.includes('--shots'), limit = +(process.argv.find((a) => /^\d+$/.test(a)) || 240);
+const g = await game({ width: 1280, height: 720 }, how === 'pad' ? `window.__pads=[{index:0,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))}];navigator.getGamepads=()=>window.__pads;` : ''), K = g.p.keyboard, M = g.p.mouse;
+const held = new Set(), PB = { full: 0, half: 1, patch: 2, brace: 6, fire: 7 }, KB = { full: 'w', half: 's', patch: 'r', brace: 'Space', left: 'a', right: 'd' };
+const hold = async (k, v) => { if (held.has(k) === v) return; v ? held.add(k) : held.delete(k); if (how === 'pad') await g.ev((x) => { __pads[0].axes[0] = x; }, held.has('left') ? -1 : held.has('right') ? 1 : 0); else await (v ? K.down(KB[k]) : K.up(KB[k])); };
+const tap = async (k) => { if (how === 'pad') { await g.ev((b) => { Object.assign(__pads[0].buttons[b], { pressed: true, value: 1 }); }, PB[k]); await g.run(0.07); await g.ev((b) => { Object.assign(__pads[0].buttons[b], { pressed: false, value: 0 }); }, PB[k]); } else if (k === 'fire') { await M.down(); await M.up(); } else await K.press(KB[k]); };
+const look = () => g.ev(() => { const v = game.voyage, vis = (q) => { const e = document.querySelector(q); return e && !e.classList.contains('off') ? e.innerText.replace(/\s+/g, ' ') : ''; }; if (!v) return { mode: game.mode, note: document.querySelector('.note')?.innerText, sel: game.menus.sel?.innerText }; const w = v.world, p = w.player, s = w.live()[0], A = (o) => { let a = Math.atan2(o.x - p.x, o.z - p.z) - p.heading; return Math.atan2(Math.sin(a), Math.cos(a)); }; return { mode: game.mode, phase: v.phase, say: vis('.say'), big: vis('.big'), foe: vis('.foe'), hull: +p.hull.toFixed(1), side: game.side, sail: p.sail, zone: w.zone(p, game.side), tgt: !!w.target(p, game.side), other: !!w.target(p, -game.side), rl: p.reload[game.side], d: s && Math.hypot(s.x - p.x, s.z - p.z), a: s && A(s), st: s?.state, sg: s && [s.sails, s.guns, s.hull].map((x) => +x.toFixed(1)).join('/'), hold: w.holdTotal(), claim: !!w.claim, tell: w.ships.some((q) => q.tell && q.tell.t < 0.4), light: A(v.light), next: v.next[0] && A(v.next[0]), slow: game.tutor.slow, fl: w.floats[0] && A([...w.floats].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]) }; });
+await g.run(0.5); if (how === 'pad') { await tap('full'); } else await K.press('Enter'); await g.run(0.1);
+let T = 0, last = '', pic = 0, zoneWant = 'sails'; const pics = [], steer = async (a, dead = 0.12) => { await hold('left', a > dead); await hold('right', a < -dead); };
+while (T < limit) {
+  await g.run(0.2); T += 0.2; const s = await look(); if (s.mode !== 'sea') { if (shots) { await g.run(1); await g.shot(`n-${how}-${pic}`); pics.push(pic++); } console.log(T.toFixed(0).padStart(4), s.mode, '|', s.note, '|', s.sel); break; }
+  const line = [s.say, s.big && '** ' + s.big].filter(Boolean).join('  '); if (line !== last) { last = line; console.log(T.toFixed(1).padStart(5), `${s.phase} d${s.d?.toFixed(0)} ${s.sg} hull ${s.hull} hold ${s.hold}${s.slow < 1 ? ' slow' : ''} |`, line); if (shots && line && pic < 24) { await g.shot(`n-${how}-${pic}`); pics.push(pic++); } }
+  if (T < 4.5) continue; // still looking around
+  if (how === 'idle') continue; if (how === 'runaway') { if (s.phase !== 'choice') await steer(s.a === undefined ? 0 : s.a > 0 ? s.a - 3.1 : s.a + 3.1); continue; }
+  if (s.phase === 'choice') { if (how === 'ignore') { await steer(0); continue; } if (s.hull < 7 && s.hold > 3) await tap('patch'); if (s.sail < 1) await tap('full'); await steer(s.light); continue; }
+  if (s.tell && how !== 'nobrace' && Math.random() < 0.7) await tap('brace');
+  if (s.st === 'crippled') { if (s.claim) { await steer(0); continue; } if (s.d < 45 && s.sail === 1) await tap('half'); if (s.d > 60 && s.sail < 1) await tap('full'); await steer(s.a); continue; }
+  if (s.fl !== undefined && !s.d) { await steer(s.fl); continue; }
+  if (s.d === undefined) continue; const beam = s.a > 0 ? Math.PI / 2 : -Math.PI / 2, close = Math.min(1, Math.max(-0.5, (s.d - 34) / 40)); await steer(s.a - beam * (1 - close * 0.8), 0.2);
+  const [sa, gu] = s.sg.split('/').map(Number); const want = how === 'low' || how === 'sinker' ? 'hull' : sa > 0 ? 'sails' : 'guns'; if (s.tgt && s.rl <= 0 && s.zone === want && s.d < 75) await tap('fire');
+}
+console.log(how, 'ended at', T.toFixed(0), JSON.stringify(await g.ev(() => game.profile.taught))); if (shots) console.log(pics.map((i) => `n-${how}-${i}`).join(' ')); await g.b.close();
