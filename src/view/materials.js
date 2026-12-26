@@ -13,7 +13,7 @@ export const flat = (color, o = {}) => new THREE.MeshBasicMaterial({ color, ...o
 export const C = {
   navy: '#1f1e48', navyL: '#312f63', brown: '#7a4430', brownD: '#5e3329', deck: '#dba163', deckD: '#c98f55', cream: '#f7ead0', teal: '#3b8d86', red: '#b5402f', redL: '#d5503a', orange: '#e99f38', sand: '#efd7a2', saffron: '#fab22e', yellow: '#ffd74e',
   purple: '#6a3fd0', purpleL: '#8f66f0', purpleD: '#4b2b9e', lilac: '#e6defa', white: '#f6f4ff', mast: '#36306b', iron: '#5b6592', ironD: '#4a527c', kettle: '#fb7638', kettleD: '#e0602a',
-  pink: '#f2789c', mint: '#8fe0c4', mintD: '#4cb596', rose: '#d44f7a', fog: '#c3ccdc', fogL: '#dbe2ee', fogD: '#8d98b3', crust: '#d58a3c', crustD: '#a9622b', dough: '#f6dca8', gold: '#e8b441', black: '#221d3f', ivory: '#eceae6', bone: '#beb594', wine: '#a22f35', skin1: '#a86a4c', skin2: '#e8b28a', skin3: '#744433', green: '#5cb948', greenD: '#4a9c42', rock: '#c09560', sandy: '#e3cb94', stone: '#f2dcb8',
+  pink: '#f2789c', mint: '#8fe0c4', mintD: '#4cb596', rose: '#d44f7a', fog: '#c3ccdc', fogL: '#dbe2ee', fogD: '#8d98b3', crust: '#d58a3c', crustD: '#a9622b', dough: '#f6dca8', gold: '#e8b441', black: '#221d3f', ivory: '#ffffff', bone: '#d3cba9', wine: '#a22f35', skin1: '#a86a4c', skin2: '#e8b28a', skin3: '#744433', green: '#5cb948', greenD: '#4a9c42', rock: '#c09560', sandy: '#e3cb94', stone: '#f2dcb8',
 };
 /** Plank colours by where they came from. "own" is the galley's first patchwork. */
 export const PLANKS = {

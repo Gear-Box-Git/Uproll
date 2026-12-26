@@ -348,6 +348,7 @@ export class World {
         if (s.state === 'fight') think(this, s, dt); else { s.steer = 0; s.tell = null; }
         if (s.def.fog) { const near = dist2d(s, p) < 21 ? 0.55 : 0.07; const want = s.state === 'fight' ? near : 1; s.reveal = s.flash > 0 ? 1 : damp(s.reveal, want, want > s.reveal ? 5 : 1.1, dt); if (s.flash > 0) s.flash -= dt; }
         if (s.state === 'sunk') { s.sink = Math.min(1, s.stateT / 5); if (s.stateT > 6.5) s.state = 'gone'; }
+        if (s.state === 'claimed') { const d = dist2d(s, p) || 1; if (d < 55) { const k = Math.min(1, s.stateT) * 7 * dt / d; s.x += (s.x - p.x) * k; s.z += (s.z - p.z) * k; } }
         if (s.state === 'claimed' && s.stateT > 3) { s.speed = damp(s.speed, 2.5, 0.5, dt); if (s.stateT > 30 || dist2d(s, p) > 170) s.state = 'gone'; }
       } else if (s.state === 'sunk') s.sink = Math.min(1, s.stateT / 5);
       if (s.state !== 'gone') this.move(s, dt);

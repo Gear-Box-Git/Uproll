@@ -7,7 +7,7 @@ export function autopilot(v, st, dt, { skill = 0.6, greed = 3 } = {}) {
   bot(w, dt, st, { goal: st.goal[v.leg], skill }); if (p.hull < p.maxHull * 0.4 && w.canPatch()) w.patch();
 }
 export function shop(p) { const log = []; for (let i = 0; i < 3; i++) { const can = p.won.filter((k) => !p.built.includes(k) && PARTS[k].cost <= planks(p)).sort((a, b) => PARTS[b].cost - PARTS[a].cost)[0]; if (can) { build(p, can); log.push(can); } else if (HULL_COSTS[p.hullLvl] <= planks(p)) { thicken(p); log.push('hull'); } } return log; }
-if (process.argv[1].endsWith('campaign.mjs')) for (const skill of [0.4, 0.75]) for (let run = 0; run < 3; run++) {
+if (globalThis.process?.argv?.[1]?.endsWith('campaign.mjs')) for (const skill of [0.4, 0.75]) for (let run = 0; run < 3; run++) {
   let p = newProfile(), T = 0, n = 0; const order = ['nursery', 'chopwater', 'crossing', 'pan', 'deep']; console.log('--- skill', skill, 'career', run);
   while (n++ < 40 && !p.boss) {
     p = repair(JSON.parse(JSON.stringify(p))); const water = order[p.unlocked - 1], v = new Voyage(p, water), st = {}, greed = p.unlocked === 1 && n < 2 ? 1 : 3; let t = 0; const ends = []; const dt = 1 / 30;

@@ -14,7 +14,7 @@ export class Voyage {
     this.water = this.open ? (resume?.water || 'nursery') : water;
     const w = this.world = new World(this.water, seed);
     w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile);
-    w.sting = { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.45, deep: 1.5 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
+    w.sting = { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.45, deep: 1.35 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
     this.phase = 'out'; this.t = 0; this.light = { x: 62, z: -46, rise: 1 }; this.next = []; this.bossDown = false; this.far = 0; this.done = false; this.first = true;
     if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 }); this.offer(); }
     else { this.meet(0, 118, 0.1); this.phase = 'out'; }
@@ -49,9 +49,9 @@ export class Voyage {
   offer() {
     const w = this.world, p = w.player; this.phase = 'choice'; w.travel = 1; this.t = 0; w.gentle = 1;
     let rel = angDiff(p.heading, Math.atan2(this.light.x - p.x, this.light.z - p.z)); const side = rel >= 0 ? 1 : -1;
-    this.side = side; const b = p.heading + side * 0.82;
+    this.side = side; const b = p.heading + side * 0.58;
     this.light = { x: p.x + Math.sin(b) * SIGHT, z: p.z + Math.cos(b) * SIGHT, rise: 0 };
-    this.meet(this.leg + 1, SIGHT, -side * 0.82, true); w.leg = this.leg;
+    this.meet(this.leg + 1, SIGHT, -side * 0.58, true); w.leg = this.leg;
     w.emit('choice', { keep: w.holdTotal(), ahead: this.prizeAhead(), ships: this.next, side });
     this.profile.voyage = this.save();
   }

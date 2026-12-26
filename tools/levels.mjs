@@ -1,0 +1,1 @@
+import { open } from './shot.mjs'; const { b, p } = await open(); await p.addScriptTag({ path: 'build/listen.js' }); const r = await p.evaluate(() => listen()); for (const k in r) console.log(k.padEnd(18), r[k].join('  ')); await b.close();
