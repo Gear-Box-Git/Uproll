@@ -6,6 +6,6 @@ export const DEFAULTS = { music: 0.7, sfx: 0.85, calm: false, shake: true, dial:
 export const loadSettings = () => ({ ...DEFAULTS, ...(get(S) || {}) });
 export const saveSettings = (s) => { try { localStorage.setItem(S, JSON.stringify(s)); } catch { /* full or blocked */ } };
 export const hasSave = () => !!(get(K) || get(B));
-export const loadProfile = () => { const p = get(K) || get(B); return p ? repair(p) : newProfile(); };
+export const loadProfile = () => { const ok = (q) => q && typeof q === 'object' && !Array.isArray(q) && q.stats, a = get(K), b = get(B), p = ok(a) ? a : ok(b) ? b : a || b; return p ? repair(p) : newProfile(); };
 export function saveProfile(p) { try { const old = localStorage.getItem(K); if (old) localStorage.setItem(B, old); localStorage.setItem(K, JSON.stringify(p)); return true; } catch { return false; } }
 export const wipe = () => { try { localStorage.removeItem(K); localStorage.removeItem(B); } catch { /* nothing to clear */ } };
