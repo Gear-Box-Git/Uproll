@@ -2,7 +2,7 @@
 import { angDiff, dist2d, clamp, forward } from '../src/sim/util.js';
 export function bot(w, dt, st, { goal = 'sink', skill = 0.8 } = {}) {
   const p = w.player; const foes = w.live(); if (!foes.length) return;
-  const cr = foes.find((s) => s.state === 'crippled');
+  const cr = w.claim?.ship ?? foes.filter((s) => s.state === 'crippled').sort((a, b) => dist2d(p, a) - dist2d(p, b))[0];
   const fight = foes.filter((s) => s.state === 'fight').sort((a, b) => dist2d(p, a) - dist2d(p, b));
   const t = (goal === 'claim' && cr && !fight.length) ? cr : fight[0] || cr; const d = dist2d(p, t), to = Math.atan2(t.x - p.x, t.z - p.z);
   if (t === cr && goal === 'claim') { w.setSail(d > 40); const aim = w.claim ? p.heading : to; p.steer = clamp(angDiff(p.heading, aim) * 2, -1, 1); return; }
@@ -30,7 +30,7 @@ export function human(w, dt, st, { goal = 'sink', skill = 0.45 } = {}) {
   seen.push({ t: st.t, foes: w.live().map((s) => ({ s, x: s.x, z: s.z, h: s.heading, tell: s.tell, state: s.state })), z: { 1: w.zone(p, 1), '-1': w.zone(p, -1) } });
   while (seen.length > 1 && seen[1].t <= st.t - lag) seen.shift();
   const now = seen[0], foes = now.foes.filter((f) => f.s.state === 'fight' || f.s.state === 'crippled'); if (!foes.length) { p.steer *= 0.9; return; }
-  const live = foes.filter((f) => f.s.state === 'fight').sort((a, b) => dist2d(p, a) - dist2d(p, b)), cr = foes.find((f) => f.s.state === 'crippled');
+  const live = foes.filter((f) => f.s.state === 'fight').sort((a, b) => dist2d(p, a) - dist2d(p, b)), cr = foes.filter((f) => f.s.state === 'crippled').sort((a, b) => (b.s === w.claim?.ship) - (a.s === w.claim?.ship) || dist2d(p, a) - dist2d(p, b))[0];
   const f = live[0] || cr, t = f.s, d = dist2d(p, f), to = Math.atan2(f.x - p.x, f.z - p.z);
   // hands: a new steering choice about three times a second, full key or nothing
   if ((st.think = (st.think || 0) - dt) <= 0) {
@@ -43,8 +43,10 @@ export function human(w, dt, st, { goal = 'sink', skill = 0.45 } = {}) {
     }
     const e = angDiff(p.heading, want) + (R() - 0.5) * 0.3; st.key = Math.abs(e) < 0.16 ? 0 : Math.sign(e);
   }
-  p.steer += (st.key - p.steer) * Math.min(1, dt * 9);
   let zone = goal === 'sink' ? 'hull' : t.sails > 0 ? 'sails' : 'guns'; if (goal === 'sink' && t.def.armour) zone = t.stun > 0.3 ? 'hull' : 'guns';
+  // on a flat sea the only roll is the one you make by turning
+  if (w.sea.maxAmp < 0.3 && live.length) for (const k of [1, -1]) if (p.reload[k] <= 0 && w.target(p, k) === t) { const off = angDiff(p.heading + k * Math.PI / 2, to) * k, go = zone === 'sails' ? k : zone === 'hull' ? -k : 0; if (Math.abs(off) < 0.4) { st.key = go; st.think = 0.1; } }
+  p.steer += (st.key - p.steer) * Math.min(1, dt * 9);
   // trigger: likes the right part of the dial, settles for less when bored
   const on = st.on ??= { 1: 0, '-1': 0 };
   for (const side of [1, -1]) {

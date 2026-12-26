@@ -1,0 +1,10 @@
+// Whole voyages with a human-like captain and the kit they would have by then.
+// node tools/voyages.mjs [voyages] [skill] [water]
+import { Voyage } from '../src/sim/voyage.js'; import { newProfile } from '../src/sim/profile.js'; import { autopilot } from './campaign.mjs';
+const N = +(process.argv[2] || 30), skill = +(process.argv[3] || 0.45), only = process.argv[4];
+const kit = { nursery: [0, {}], chopwater: [1, { bow: 'ladle' }], crossing: [2, { bow: 'needle', keel: 'rocking' }], pan: [3, { bow: 'needle', keel: 'rocking' }], deep: [5, { bow: 'needle', guns: 'comb', keel: 'feather' }] };
+for (const water in kit) { if (only && only !== water) continue; let T = 0, home = 0, down = 0, first = 0, won = 0, stuck = 0, boss = 0, bossT = 0, bossN = 0, len = []; const legs = [0, 0, 0, 0, 0, 0], at = [0, 0, 0, 0, 0, 0], ft = [0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < N; i++) { const p = newProfile(); p.unlocked = 5; p.hullLvl = kit[water][0]; p.fit = { ...p.fit, ...kit[water][1] }; const v = new Voyage(p, water, { seed: i * 31 + 5 }), st = {}; v.world.seed = i; let t = 0, f = 0, start = 0;
+    while (!v.done && t < 1800) { autopilot(v, st, 1 / 30, { skill, greed: 3, real: true }); v.step(1 / 30); t += 1 / 30; for (const e of v.world.drain()) { if (e.type === 'fire' && !f && e.ship === v.world.player) f = t; if (e.type === 'engage') { start = t; at[v.leg]++; if (e.ships[0].def.boss) bossN++; } if (e.type === 'choice') ft[v.leg] += t - start; if (e.type === 'bossDown') { boss++; bossT += t - start; } if (e.type === 'captainDown') won++; } if (v.phase === 'over' && v.t > 1) v.finish('home'); }
+    T += t; len.push(t); first += f; if (v.done === 'home') home++; else if (v.done) { down++; legs[v.leg]++; } else stuck++; }
+  console.log(`${water.padEnd(9)} home ${home}/${N} captain/boss ${won + boss}/${N}  ${(T / N / 60).toFixed(1)} min  first shot ${(first / N).toFixed(0)}s  stuck ${stuck} lost on leg [${legs}] reached [${at}] fight length [${ft.map((x, i) => (x / (at[i] || 1)).toFixed(0))}]` + (bossN ? `  boss beaten ${boss}/${bossN} in ${(bossT / (boss || 1)).toFixed(0)}s` : '')); }
