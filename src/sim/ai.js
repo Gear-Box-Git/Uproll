@@ -106,7 +106,7 @@ const minds = {
     const c = s.scale; c.t -= dt; if (s.tell) { s.tell.t -= dt; if (s.tell.t <= 0) s.tell = null; }
     if (c.t <= 0) {
       for (const k of c.order[c.i]) note(w, s, c.side, k);
-      c.i++; c.t = c.gap; if (c.i >= c.order.length) { s.scale = null; s.rest = move === 3 ? 4.2 : 5; s.ai.tan = w.r() < 0.35 ? -(s.ai.tan || 1) : s.ai.tan; }
+      c.i++; c.t = c.gap; if (c.i >= c.order.length) { s.scale = null; s.rest = (move === 3 ? 4.2 : 5) + Math.max(0, s.gum); s.ai.tan = w.r() < 0.35 ? -(s.ai.tan || 1) : s.ai.tan; }
     }
   },
 };
