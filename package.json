@@ -1,6 +1,6 @@
 {
   "name": "uproll",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A ship combat game where the sea aims your guns",
   "type": "module",
   "main": "electron/main.cjs",

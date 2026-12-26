@@ -53,7 +53,7 @@ function gunnery(w, s, dt) {
   if (w.rivals().some((o) => o !== s && (o.tell || w.t - (o.ai.shotT ?? -9) < 1.4))) return;
   for (const side of [1, -1]) {
     if (s.reload[side] > 0 || w.target(s, side) !== w.player || dist2d(s, w.player) > RANGE * 0.86) continue;
-    if (w.tutor && !w.player.firedT) return;
+    if (w.tutor && !(w.t - w.player.firedT > 4)) return; // Let a new player see their first shots land.
     // Wait for a roll it likes, but not forever.
     s.ai.waited = (s.ai.waited || 0) + dt;
     const ahead = side * (w.sea.roll(s, w.sea.t + TELL) + s.leanNow); const z = zoneOf(ahead);

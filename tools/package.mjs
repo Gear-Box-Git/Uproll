@@ -1,6 +1,7 @@
 // Builds the Windows game into dist/Uproll-win32-x64. node tools/package.mjs [platform] [arch]
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFileSync } from 'node:child_process'; import { packager } from '@electron/packager';
 const [platform = 'win32', arch = 'x64'] = process.argv.slice(2), pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+if (!fs.readFileSync('src/main.js', 'utf8').includes(`version = '${pkg.version}'`)) throw new Error('src/main.js and package.json name different versions');
 fs.rmSync('build', { recursive: true, force: true }); execFileSync(process.execPath, ['tools/build.mjs'], { stdio: 'inherit' });
 // Only the finished game goes in: no source, tools or node_modules.
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'uproll-')); fs.cpSync('build', path.join(stage, 'build'), { recursive: true });
