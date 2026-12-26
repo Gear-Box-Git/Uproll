@@ -29,5 +29,6 @@ Left alone, the view follows the nearest rival. Keys can be changed in Settings.
 - `npm test`: rules, saves, and full voyages through every water.
 - `npm run duel`, `npm run campaign`: robot captains, for tuning fights and the economy.
 - `node tools/build.mjs --dev`, then `node tools/voyage-shots.mjs` or `node tools/scenes.mjs a`: play the real game in headless Chrome and save pictures to `shots/`.
+- `node tools/levels.mjs` measures the sound (build with `--dev` first), `node tools/drums.mjs` checks the drums against the roll.
 
-See `docs/PROGRESS.md` and `docs/DECISIONS.md`.
+See `docs/PROGRESS.md`, `docs/DECISIONS.md` and `docs/SOUND.md`.
