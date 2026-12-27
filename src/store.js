@@ -4,7 +4,7 @@ const K = 'uproll.save', B = 'uproll.backup', S = 'uproll.settings';
 const KINDS = ['snipe', 'kettle', 'comb', 'hush', 'bakery', 'nocturne'];
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const get = (k) => { try { return obj(JSON.parse(localStorage.getItem(k))); } catch { return null; } };
-export const DEFAULTS = { music: 0.7, sfx: 0.85, calm: false, shake: true, dial: true, autolook: true, sens: 1, invert: false, quality: 'high', full: true, coop: false, rumble: true, mouse: true, easy: false, keys: null };
+export const DEFAULTS = { music: 0.7, sfx: 0.85, calm: false, shake: true, aim: true, autolook: true, sens: 1, invert: false, quality: 'high', full: true, coop: false, rumble: true, mouse: true, easy: false, keys: null };
 const RANGE = { music: [0, 1], sfx: [0, 1], sens: [0.4, 2.4] };
 /** Keep each setting only if it makes sense, so a damaged file can't stop the game starting. */
 export function cleanSettings(raw) {

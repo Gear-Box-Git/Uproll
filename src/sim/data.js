@@ -3,7 +3,7 @@ import { DEG } from './util.js';
 
 /** Gun elevation (radians) where the dial changes zone. */
 export const LEVEL = 4.2 * DEG;
-export const DIAL_MAX = 17 * DEG;
+export const ROLL_MAX = 17 * DEG;     // about as far as a ship ever tips
 export const zoneOf = (elev, level = LEVEL) => (elev > level ? 'sails' : elev < -level ? 'hull' : 'guns');
 
 export const RANGE = 82;          // furthest a ball will carry

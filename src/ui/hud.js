@@ -1,5 +1,5 @@
 // Everything drawn over the sea. It reads the simulation and never changes it.
-import { PARTS, PATCH_COST, DIAL_MAX, LEVEL } from '../sim/data.js';
+import { PARTS, PATCH_COST } from '../sim/data.js';
 import { PLANKS } from '../view/materials.js';
 import { clamp, dist2d } from '../sim/util.js';
 
@@ -12,9 +12,7 @@ export class Hud {
   constructor(root) {
     this.e = el('div', 'hud off'); root.append(this.e); const add = (c, h) => { const x = el('div', c, h); this.e.append(x); return x; };
     this.foe = add('tag foe off'); this.hold = add('tag hold'); this.guns = add('tag guns', '<div class="p"><span></span><span class="pips"></span></div><div class="s"><span></span><span class="pips"></span></div>'); this.ship = add('tag ship');
-    this.dial = add('dial', `<svg viewBox="0 -24 250 148"><defs><path id="aS" d="M30 96A95 95 0 0 1 77.5 13.7"/><path id="aG" d="M77.5 13.7A95 95 0 0 1 172.5 13.7"/><path id="aH" d="M172.5 13.7A95 95 0 0 1 220 96"/></defs><path d="M6 96A119 119 0 0 1 244 96V110Q244 123 231 123H19Q6 123 6 110Z" fill="#141a4a"/><g fill="none" stroke-width="27"><path class="z sails" d="M24 94A101 101 0 0 1 72 9" stroke="#ffb52e"/><path class="z guns" d="M78 5A101 101 0 0 1 172 5" stroke="#fff1cf"/><path class="z hull" d="M178 9A101 101 0 0 1 226 94" stroke="#f2705a"/></g><g text-anchor="middle"><text class="sails"><textPath href="#aS" startOffset="50%">Sails</textPath></text><text class="guns"><textPath href="#aG" startOffset="50%">Guns</textPath></text><text class="hull"><textPath href="#aH" startOffset="50%">Hull</textPath></text></g><g class="nd"><path d="M118 94L122.5 18L127.5 18L132 94Z" fill="#fff"/></g><circle cx="125" cy="94" r="8" fill="#fff"/><text class="cap" x="125" y="118" text-anchor="middle"></text></svg>`); this.cap = this.dial.querySelector('.cap');
-    this.needle = this.dial.querySelector('.nd'); this.zones = Object.fromEntries(['sails', 'guns', 'hull'].map((z) => [z, [...this.dial.querySelectorAll('.' + z)]]));
-    this.say = add('say off'); this.big = add('big off'); this.brace = add('bracec off', 'Brace!'); this.haul = add('tag haul off', '<span></span><div class="bar"><i></i></div>'); this.warns = []; this.signs = [add('sign off'), add('sign r off'), add('sign r off')]; this.fade = el('div', 'fade'); root.append(this.fade); this.bigT = 0; this.sayT = 0; this.ang = 0;
+    this.say = add('say off'); this.big = add('big off'); this.brace = add('bracec off', 'Brace!'); this.haul = add('tag haul off', '<span></span><div class="bar"><i></i></div>'); this.warns = []; this.signs = [add('sign off'), add('sign r off'), add('sign r off')]; this.fade = el('div', 'fade'); root.append(this.fade); this.bigT = 0; this.sayT = 0;
   }
   show(v) { on(this.e, 'off', !v); }
   shout(a, b = '', t = 2.6) { txt(this.big, a + (b ? `<small>${b}</small>` : '')); this.bigT = t; }
@@ -25,9 +23,6 @@ export class Hud {
   update(dt, g) {
     const { world: w, stage: st, voyage: v, side, settings, input } = g, p = w.player;
     this.bigT -= dt; on(this.big, 'off', this.bigT <= 0); this.sayT -= dt; on(this.say, 'off', this.sayT <= 0);
-    // dial
-    const elev = w.elevation(p, side), z = w.zone(p, side), L = w.levelOf(p), M = DIAL_MAX * (L < LEVEL ? 1.5 : 1.1), a = Math.abs(elev) <= L ? elev / L * 29 : Math.sign(elev) * (29 + clamp((Math.abs(elev) - L) / (M - L), 0, 1) * 55); this.ang += (-a - this.ang) * Math.min(1, dt * 26); this.needle.setAttribute('transform', `rotate(${this.ang.toFixed(1)} 125 94)`);
-    for (const k in this.zones) for (const e of this.zones[k]) { if (e._on !== (k === z)) { e._on = k === z; e.classList.toggle('on', k === z); } const pu = g.pulse === k; if (e._pu !== pu) { e._pu = pu; e.classList.toggle('pulse', pu); } } const ready = p.reload[side] <= 0 && p.brace <= 0; if (this.needle._d !== !ready) { this.needle._d = !ready; this.needle.classList.toggle('dim', !ready); } on(this.dial, 'off', !settings.dial || v.phase === 'choice'); const aim = w.target(p, side), cap = p.brace > 0 ? 'Braced' : p.reload[side] > 0 ? 'Loading' : w.charge ? 'Building steam' : !aim ? (w.target(p, side, 60) ? 'Out of reach' : 'No ship this side') : aim.shut > 0 ? 'Hold your fire' : 'Ready'; if (this.cap._t !== cap) { this.cap._t = cap; this.cap.textContent = cap; }
     // guns
     const n = w.gunCount(p), rows = this.guns.children; [[1, 'Port guns'], [-1, 'Starboard guns']].forEach(([s, name], i) => { const r = rows[i], f = p.reload[s] <= 0 ? 5 : Math.floor((1 - p.reload[s] / p.def.reload) * 5), tgt = w.target(p, s); on(r, 'on', s === side); on(r, 'aim', !!tgt && p.reload[s] <= 0); txt(r.children[0], name + (tgt && p.reload[s] <= 0 ? '<em>in reach</em>' : '')); let h = ''; for (let k = 0; k < 5; k++) h += `<i class="${k >= n ? 'x' : k < f ? 'f' : ''}"></i>`; txt(r.children[1], h); });
     // own ship

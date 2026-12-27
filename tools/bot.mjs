@@ -49,7 +49,7 @@ export function human(w, dt, st, { goal = 'sink', skill = 0.45 } = {}) {
   // on a flat sea the only roll is the one you make by turning
   if (w.sea.maxAmp < 0.3 && live.length) for (const k of [1, -1]) if (p.reload[k] <= 0 && w.target(p, k) === t) { const off = angDiff(p.heading + k * Math.PI / 2, to) * k, go = zone === 'sails' ? k : zone === 'hull' ? -k : 0; if (Math.abs(off) < 0.4) { st.key = go; st.think = 0.1; } }
   p.steer += (st.key - p.steer) * Math.min(1, dt * 9);
-  // trigger: likes the right part of the dial, settles for less when bored
+  // trigger: likes the right part of the roll, settles for less when bored
   const on = st.on ??= { 1: 0, '-1': 0 };
   for (const side of [1, -1]) {
     if (p.reload[side] > 0 || !w.target(p, side) || (t.shut > 0 && w.target(p, side) === t)) { on[side] = 0; continue; }

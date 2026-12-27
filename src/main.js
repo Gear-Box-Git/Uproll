@@ -7,7 +7,7 @@ import * as store from './store.js';
 const STEP = 1 / 60, KEYNOTES = [60, 62, 63, 65, 67, 68, 71, 72, 74, 75];
 class Game {
   constructor() {
-    this.version = '1.0.1'; this.settings = store.loadSettings(); this.hasSave = store.hasSave(); this.profile = store.loadProfile(); this.canvas = document.getElementById('view'); const ui = document.getElementById('ui');
+    this.version = '1.1.0'; this.settings = store.loadSettings(); this.hasSave = store.hasSave(); this.profile = store.loadProfile(); this.canvas = document.getElementById('view'); const ui = document.getElementById('ui');
     this.r = makeRenderer(this.canvas, this.settings.quality); this.stage = new Stage(this.r, this.settings); this.input = new Input(this.canvas, this.settings); this.audio = new Audio(this.settings); this.hud = new Hud(ui); this.menus = new Menus(ui, this); this.tutor = new Tutor(this); this.scale = 1; this.slowAvg = 0; this.acc = 0; this.side = 1; this.time = 1; this.freeze = 0;
     this.input.onunlock = () => { if (this.mode === 'sea') this.pause(); }; this.input.onblur = () => { if (this.mode === 'sea') this.pause(); };
     addEventListener('resize', () => this.resize());

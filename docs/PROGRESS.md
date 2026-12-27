@@ -28,9 +28,14 @@
 - Watched the boss fight, the claim and the ending in the real game. Fixed the plank count on the ending screen, names overlapping when a new water appears at a choice, where "Brace!" sits, and gave new players four seconds to see their first shots land.
 - `node tools/package.mjs` makes the Windows build. The packaged game code was run in desktop Electron on Linux. The Windows exe itself has not been run by us.
 
+## 7. Aiming lines (1.1.0)
+- Stephen played it on Windows and found the roll dial distracting and too arcadey. It is gone. Pale arcs now run from each gun to where the shot will land, and rise and fall with the ship, much like the broadside aim in Assassin's Creed.
+- The lines and the shots share one calculation, `World.aim`, and a test checks they agree. The lines leave out the lead on a moving ship, so they end on the part of her that will be hit.
+- They are faint while that side loads, fall short into the sea when a ship is out of reach, fade into the fog around a hidden Hush, and go away when there is nothing to aim at. Settings can hide them.
+
 ## Known shortfalls
-- Never played by a person yet, and the music has been measured but not heard by one.
-- Not yet run on Windows, a real graphics card or a physical controller.
+- The music has been measured but we have not heard it.
+- Not yet tried with a physical controller. We have not run the Windows build ourselves.
 - The Crossing is the hardest water before the boss, and two Snipes together there can feel rough. Its voyages also run long, near 11 minutes.
 - Sinking your very first ship brings home too few planks for a part, so it takes a second ship.
 - Hush's faces overlap a little while half faded. The harbour cards cover part of the ship.

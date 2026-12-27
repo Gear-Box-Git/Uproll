@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { SeaView } from './sea.js';
 import { Sky, blendLook, WATER_LOOK, island, lighthouse } from './sky.js';
 import { Fx, Wake } from './fx.js';
+import { AimLines } from './aim.js';
 import { buildPlayer, buildRival } from './ships.js';
 import { PLANKS, C } from './materials.js';
 import { liveKeys } from '../sim/ai.js';
@@ -16,7 +17,7 @@ export function makeRenderer(canvas, quality = 'high') {
 export class Stage {
   constructor(renderer, opts) {
     this.r = renderer; this.opts = opts; this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.5, 5200);
-    this.sea = new SeaView(); this.scene.add(this.sea.mesh); this.sky = new Sky(this.scene); this.fx = new Fx(this.scene); this.views = new Map(); this.wakes = new Map();
+    this.sea = new SeaView(); this.scene.add(this.sea.mesh); this.sky = new Sky(this.scene); this.fx = new Fx(this.scene); this.aim = new AimLines(this.scene); this.views = new Map(); this.wakes = new Map();
     this.light = lighthouse(); this.scene.add(this.light); this.isles = []; for (let i = 0; i < 6; i++) { const m = island(20 + i * 7, 1 + (i % 3) * 0.35); m.castShadow = false; this.scene.add(m); this.isles.push({ m, x: 0, z: 0, y: 0, new: true }); }
     this.look = { yaw: 0, pitch: 0, free: 0 }; this.shake = 0; this.eye = V(0, 20, -30); this.at = V(0, 4, 10); this.bell = 0; this.lookT = 0; this.duckCam = 0; this.mood = null; this.lookNow = 0; this.murk = 0; this.shove = { x: 0, z: 0, k: 0 }; this.setQuality();
   }
@@ -24,7 +25,7 @@ export class Stage {
   resize(w, h, dpr) { this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.fov = this.cam.fov = w / h < 1.4 ? 60 : 52; this.cam.updateProjectionMatrix(); }
 
   setWorld(world, profile) {
-    for (const v of this.views.values()) v.dispose(); for (const w of this.wakes.values()) w.dispose(); this.views.clear(); this.wakes.clear(); this.fx.clear();
+    for (const v of this.views.values()) v.dispose(); for (const w of this.wakes.values()) w.dispose(); this.views.clear(); this.wakes.clear(); this.fx.clear(); this.aim.hide();
     this.world = world; this.profile = profile; this.look.yaw = world.player.heading; this.snap = true; this.mood = null; this.isles.forEach((i) => { i.new = true; }); this.ropeT = 0; this.bell = 0; this.murk = 0;
   }
   view(s) {
@@ -87,17 +88,23 @@ export class Stage {
     for (const f of w.floats) { const y = sea.height(f.x, f.z) * calm, k = Math.min(1, f.t * 3) * (f.life - f.t < 6 ? 0.5 + 0.5 * Math.sin(f.t * 12) : 1), a = f.spin + f.t * 0.3, c = PLANKS[f.kind]; const n = Math.min(3, Math.ceil(f.n / 2) + 1); for (let i = 0; i < n; i++) fx.place(f.x + Math.sin(a + i * 2) * 0.7, y + 0.3 + i * 0.22, f.z + Math.cos(a + i * 2) * 0.7, 0.75 * k, 0.24 * k, 3.4 * k, c[i % c.length], Math.sin(f.t * 1.7 + i) * 0.1, a + i * 0.9, Math.cos(f.t * 1.3) * 0.12); fx.place(f.x, y + 0.42 + n * 0.2, f.z, 0.98 * k, 0.3 * k, 0.4 * k, '#d5503a', 0, a, 0); }
     for (const c of w.crates) { if (c.t < 0) continue; const x = c.wet ? c.x : c.px, z = c.wet ? c.z : c.pz, y = sea.height(x, z) * calm + (c.wet ? 0.5 + Math.sin(c.t * 2) * 0.15 : c.py + 2), k = c.t > 37 ? (40 - c.t) / 3 : 1, a = c.spin + c.t * (c.wet ? 0.3 : 5); fx.place(x, y, z, 2.5 * k, 2.4 * k, 2.5 * k, '#9a5b36', 0.12, a, 0.1); fx.place(x, y + 0.5 * k, z, 2.62 * k, 0.34 * k, 2.62 * k, C.sand, 0.12, a, 0.1); fx.place(x, y - 0.6 * k, z, 2.62 * k, 0.34 * k, 2.62 * k, C.sand, 0.12, a, 0.1); }
     if (w.claim) this.ropes(w, fx, dt); else this.ropeT = 0;
-    fx.end(); fx.balls(w.balls, dt);
+    fx.end(); fx.balls(w.balls, dt, sea, calm);
     // the light, islands and weather
     if (voyage) { const L = voyage.light; this.light.visible = true; const r = L.rise; this.light.position.set(L.x, -55 * (1 - r) * (1 - r), L.z); this.light.userData.beam.rotation.y += dt * 0.7; const n = (voyage.leg + (voyage.phase === 'choice' ? 1 : 0)) / 3; this.dusk = damp(this.dusk ?? n, n, 0.35, dt); if (this.snap) this.dusk = n; this.setMood(voyage.water, Math.min(1, Math.round(this.dusk * 60) / 60)); this.light.userData.beam.visible = this.dusk > 0.45 || voyage.water === 'deep' || voyage.water === 'pan'; }
     else this.light.visible = false;
     this.isles.forEach((i, n) => { let dx = i.x - p.x, dz = i.z - p.z, d = Math.hypot(dx, dz); if (i.new || d > 1000) { const a = i.new ? n / 6 * 6.283 + 0.7 + Math.random() * 0.6 : p.heading + (Math.random() - 0.5) * 1.7, q = i.new ? 330 + (n * 137) % 420 : 940; i.x = p.x + Math.sin(a) * q; i.z = p.z + Math.cos(a) * q; i.new = false; i.rise = d > 1000 ? 0 : 1; } else if (d < 230) { i.x = p.x + dx / d * 230; i.z = p.z + dz / d * 230; } i.rise = Math.min(1, (i.rise ?? 1) + dt * 0.2); i.m.position.set(i.x, -34 * (1 - i.rise), i.z); });
     let fog = 0; if (this.murk > 0) { this.murk -= dt; fog = Math.min(1, this.murk, (4.5 - this.murk) * 1.6); } const hush = w.ships.some((s) => s.def.fog && s.state === 'fight' && !s.ai.hold); this.fogK = damp(this.fogK || 0, Math.max(fog, hush ? 0.32 : 0), 1.3, dt); this.sky.fog(this.fogK, this.sea);
     if (this.bell > 0) { this.bell += dt * 45; if (this.bell > 95) this.bell = 0; } this.sea.u.uBell.value.set(p.x, p.z, this.bell);
-    this.sea.update(sea, p, [...w.ships].filter((s) => s.state !== 'gone'), calm, dt); this.camera(dt, w, voyage); fx.update(dt, this.cam, sea, calm);
+    this.sea.update(sea, p, [...w.ships].filter((s) => s.state !== 'gone'), calm, dt); this.camera(dt, w, voyage); this.aim.update(dt, w, w.lookSide, this.view(p), this.cam, calm, this.aimWant(w, voyage)); fx.update(dt, this.cam, sea, calm);
     const boss = w.ships.find((s) => s.def.boss); this.sky.update(this.cam.position, { x: p.x + Math.sin(this.lookNow) * 22, z: p.z + Math.cos(this.lookNow) * 22 }, dt, boss ? Math.atan2(boss.x - p.x, boss.z - p.z) : 0.6); this.snap = false;
   }
-  /** Guns and hits rock a ship on top of its roll. Only for show: the dial never feels it. */
+  /** The aiming lines show in a fight, faint while that side loads and not at all when there is nothing to aim at. */
+  aimWant(w, voyage) {
+    const p = w.player, side = w.lookSide; if (this.opts.aim === false || !voyage || voyage.phase === 'choice' || voyage.phase === 'over' || p.state !== 'fight' || p.brace > 0 || w.claim) return 0;
+    if (!w.rivals().some((s) => !s.ai.hold) && !w.target(p, side)) return 0; const t = w.target(p, side); if (!t && !w.target(p, side, 45)) return 0;
+    return p.reload[side] > 0 ? 0.28 * smooth(3.2, 1.2, p.reload[side]) : t ? 0.9 : 0.5;
+  }
+  /** Guns and hits rock a ship on top of its roll. Only for show: aim never feels it. */
   swing(v, dt) {
     let a = v.swingA || 0, u = v.swingV || 0; if (!a && !u) return; const n = Math.ceil(dt / 0.02); for (let i = 0; i < n; i++) { u += (-70 * a - 7 * u) * dt / n; a += u * dt / n; }
     if (Math.abs(a) + Math.abs(u) < 1e-4) a = u = 0; v.swingA = a; v.swingV = u; v.body.rotation.z += a * this.calm;

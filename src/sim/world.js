@@ -2,7 +2,7 @@
 // so the balance tests in tools/ can sail hundreds of fights in seconds.
 import { clamp, lerp, damp, smooth, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
 import { Sea } from './waves.js';
-import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
+import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, ROLL_MAX, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
 import { think } from './ai.js';
 
 let nextId = 1;
@@ -71,40 +71,49 @@ export class World {
     return best;
   }
 
-  fire(ship, side, { power = 1, single = false } = {}) {
-    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship));
-    const tgt = this.target(ship, side);
-    const n = single ? 1 : this.gunCount(ship);
-    const p = portDir(ship.heading), f = forward(ship.heading);
-    const wild = ship.wild > 0 ? 9 : 0;
+  /**
+   * Where each gun's shot would go if it fired now, before any spread. The aiming
+   * lines are drawn from this and fire() uses it, so the lines can't lie.
+   */
+  aim(ship, side, single = false) {
+    const elev = this.elevation(ship, side), tgt = this.target(ship, side), n = single ? 1 : this.gunCount(ship), p = portDir(ship.heading), f = forward(ship.heading), list = [];
     for (let i = 0; i < n; i++) {
       const off = single ? 0 : (i - (n - 1) / 2) * Math.min(2.4, 10 / Math.max(1, n - 1));
       const sx = ship.x + p.x * side * ship.def.beam * 0.55 + f.x * off, sz = ship.z + p.z * side * ship.def.beam * 0.55 + f.z * off;
-      let ex, ez, d;
+      let ex, ez, d, lx = 0, lz = 0; // l: how far ahead of a moving ship the guns lead
       if (tgt) {
-        d = dist2d(ship, tgt);
-        const T = d / 66; const tf = forward(tgt.heading);
-        const acc = 0.35 + d * 0.022 + wild;
-        ex = tgt.x + tf.x * tgt.speed * T + f.x * off * 0.95 + this.r.gauss() * acc;
-        ez = tgt.z + tf.z * tgt.speed * T + f.z * off * 0.95 + this.r.gauss() * acc;
-      } else {
-        const reach = clamp(48 + elev * 190, 18, 100) + this.r.range(-3, 3);
-        ex = sx + p.x * side * reach; ez = sz + p.z * side * reach; d = reach;
-      }
-      this.balls.push({ sx, sz, x: sx, z: sz, y: 2.4, sy: 2.6 + elev * 2, ex, ez, t: -i * 0.055, T: Math.hypot(ex - sx, ez - sz) / (single ? 58 : 66), zone, dmg: ship.def.dmg * power, from: ship, tgt, big: single, gun: single ? 2 : i, side, elev, arc: 1.2 + d * 0.03 });
+        d = dist2d(ship, tgt); const T = d / 66, tf = forward(tgt.heading);
+        lx = tf.x * tgt.speed * T; lz = tf.z * tgt.speed * T; ex = tgt.x + lx + f.x * off * 0.95; ez = tgt.z + lz + f.z * off * 0.95;
+      } else { d = clamp(48 + elev * 190, 18, RANGE); ex = sx + p.x * side * d; ez = sz + p.z * side * d; }
+      list.push({ sx, sz, sy: 2.6 + elev * 2, ex, ez, lx, lz, ey: tgt ? this.aimY(tgt, elev, this.levelOf(ship)) : 0, d, arc: 1.2 + d * 0.03 });
     }
+    return list;
+  }
+  fire(ship, side, { power = 1, single = false } = {}) {
+    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship)), tgt = this.target(ship, side), p = portDir(ship.heading), wild = ship.wild > 0 ? 9 : 0, shots = this.aim(ship, side, single), n = shots.length;
+    shots.forEach((s, i) => {
+      let { ex, ez } = s;
+      if (tgt) { const acc = 0.35 + s.d * 0.022 + wild; ex += this.r.gauss() * acc; ez += this.r.gauss() * acc; }
+      else { const q = this.r.range(-3, 3); ex += p.x * side * q; ez += p.z * side * q; }
+      this.balls.push({ sx: s.sx, sz: s.sz, x: s.sx, z: s.sz, y: 2.4, sy: s.sy, ex, ez, ey: s.ey, t: -i * 0.055, T: Math.hypot(ex - s.sx, ez - s.sz) / (single ? 58 : 66), zone, dmg: ship.def.dmg * power, from: ship, tgt, big: single, gun: single ? 2 : i, side, elev, arc: s.arc });
+    });
     this.emit('fire', { ship, side, zone, n, big: single, power, elev, tgt });
     return zone;
   }
 
   zoneY(tgt, zone) { const k = tgt.def.boss ? 1.7 : 1; return zone === 'sails' ? 11.5 * k : zone === 'guns' ? 3 * k : 0.7; }
+  /** How high up a ship a shot lands: hull at the waterline, guns at the rail, then up the sails as our side lifts. */
+  aimY(tgt, elev, level) {
+    const k = tgt.def.boss ? 1.7 : 1, over = clamp((Math.abs(elev) - level) / (ROLL_MAX - level), 0, 1);
+    return k * (elev > level ? 5.2 + 7.6 * Math.pow(over, 0.55) : elev < -level ? 1.7 - 1.3 * Math.pow(over, 0.55) : lerp(1.7, 5.2, (elev / level + 1) / 2));
+  }
 
   stepBalls(dt) {
     for (const b of this.balls) {
       b.t += dt; if (b.t < 0) continue;
       const u = Math.min(1, b.t / b.T);
       b.x = lerp(b.sx, b.ex, u); b.z = lerp(b.sz, b.ez, u);
-      const ey = b.lane ? 1.6 : b.tgt ? this.zoneY(b.tgt, b.zone) : 0;
+      const ey = b.lane ? 1.6 : b.ey ?? (b.tgt ? this.zoneY(b.tgt, b.zone) : 0);
       const y0 = this.sea.height(b.sx, b.sz) + b.sy, y1 = this.sea.height(b.ex, b.ez) + ey;
       b.y = lerp(y0, y1, u) + b.arc * 4 * u * (1 - u);
       if (b.lane) { if (this.inside(this.player, b.x, b.z, 0.4) && this.player.state === 'fight') { b.tgt = this.player; this.land(b); continue; } }
@@ -132,12 +141,12 @@ export class World {
     const dir = Math.atan2(b.ex - b.sx, b.ez - b.sz); let best = null, bd = 60;
     for (const s of this.live()) { if (s === t) continue; const d = dist2d(t, s); const a = Math.abs(angDiff(dir, Math.atan2(s.x - t.x, s.z - t.z))); if (d < bd && a < 32 * DEG) { best = s; bd = d; } }
     if (!best) return;
-    this.balls.push({ ...b, dead: false, chained: true, sx: b.x, sz: b.z, sy: 11, ex: best.x + this.r.range(-4, 4), ez: best.z + this.r.range(-4, 4), t: 0, T: bd / 66 + 0.05, tgt: best, arc: 0.5 });
+    this.balls.push({ ...b, dead: false, chained: true, sx: b.x, sz: b.z, sy: 11, ey: undefined, ex: best.x + this.r.range(-4, 4), ez: best.z + this.r.range(-4, 4), t: 0, T: bd / 66 + 0.05, tgt: best, arc: 0.5 });
   }
   bounce(b, t) {
     this.emit('bounce', { x: b.x, y: b.y, z: b.z, ship: t });
     const home = b.from; if (!home) return;
-    this.balls.push({ ...b, dead: false, lane: false, sx: b.x, sz: b.z, sy: 2.5, ex: home.x + this.r.range(-3, 3), ez: home.z + this.r.range(-3, 3), t: 0, T: dist2d(t, home) / 74 + 0.05, tgt: home, from: t, dmg: b.dmg * (t === this.player ? 1.5 : 0.7), zone: t === this.player ? 'guns' : b.zone, arc: 3 });
+    this.balls.push({ ...b, dead: false, lane: false, sx: b.x, sz: b.z, sy: 2.5, ey: undefined, ex: home.x + this.r.range(-3, 3), ez: home.z + this.r.range(-3, 3), t: 0, T: dist2d(t, home) / 74 + 0.05, tgt: home, from: t, dmg: b.dmg * (t === this.player ? 1.5 : 0.7), zone: t === this.player ? 'guns' : b.zone, arc: 3 });
   }
 
   damage(t, zone, dmg, info = {}) {

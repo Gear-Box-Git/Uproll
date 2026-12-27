@@ -58,9 +58,9 @@ export class Fx {
     }
   }
   /** Shot in flight, drawn straight from the simulation. */
-  balls(list, dt) {
-    let n = 0; for (const b of list) { if (b.t < 0 || n >= 90) continue; D.position.set(b.x, b.y, b.z); D.rotation.set(0, 0, 0); D.scale.setScalar(b.big ? 1.25 : b.lane ? 0.78 : 0.52); D.updateMatrix(); this.ball.m.setMatrixAt(n, D.matrix); this.ball.m.setColorAt(n++, col.set(b.lane ? '#ffe9a6' : '#24224f'));
-      b._d = (b._d || 0) - dt; if (b._d <= 0 && b._p) { b._d = 0.035; this.trail(b, { x: b.x - b._p.x, y: b.y - b._p.y, z: b.z - b._p.z }, b.big ? 2 : b.lane ? 1.4 : 1); } b._p = { x: b.x, y: b.y, z: b.z }; } this.ball.flush(n);
+  balls(list, dt, sea, calm = 1) {
+    let n = 0; for (const b of list) { if (b.t < 0 || n >= 90) continue; const u = Math.min(1, b.t / b.T), y = b.y - (1 - calm) * (sea.height(b.sx, b.sz) * (1 - u) + sea.height(b.ex, b.ez) * u); D.position.set(b.x, y, b.z); D.rotation.set(0, 0, 0); D.scale.setScalar(b.big ? 1.25 : b.lane ? 0.78 : 0.52); D.updateMatrix(); this.ball.m.setMatrixAt(n, D.matrix); this.ball.m.setColorAt(n++, col.set(b.lane ? '#ffe9a6' : '#24224f'));
+      b._d = (b._d || 0) - dt; if (b._d <= 0 && b._p) { b._d = 0.035; this.trail({ x: b.x, y, z: b.z }, { x: b.x - b._p.x, y: y - b._p.y, z: b.z - b._p.z }, b.big ? 2 : b.lane ? 1.4 : 1); } b._p = { x: b.x, y, z: b.z }; } this.ball.flush(n);
   }
   /** Boxes placed fresh each frame: floating planks, crates, ropes and bundles. */
   begin() { this.sn = 0; }
