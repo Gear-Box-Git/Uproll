@@ -47,7 +47,7 @@ jobs:
           New-Item -ItemType Directory dist/release, dist/zip | Out-Null
           Copy-Item -Recurse dist/Uproll-win32-x64 dist/zip/Uproll
           Push-Location dist/zip
-          7z a -tzip -mx=9 ../release/Uproll-Windows.zip Uproll
+          7z a -tzip ../release/Uproll-Windows.zip Uproll
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
           Move-Item dist/single/Uproll.exe dist/release/Uproll.exe
