@@ -29,7 +29,7 @@
 - `node tools/package.mjs` makes the Windows build. The packaged game code was run in desktop Electron on Linux. The Windows exe itself has not been run by us.
 
 ## 7. Aiming lines (1.1.0)
-- Stephen played it on Windows and found the roll dial distracting and too arcadey. It is gone. Pale arcs now run from each gun to where the shot will land, and rise and fall with the ship, much like the broadside aim in Assassin's Creed.
+- Player feedback: the roll dial was distracting and too arcadey. It is gone. Pale arcs now run from each gun to where the shot will land, and rise and fall with the ship, much like the broadside aim in Assassin's Creed.
 - The lines and the shots share one calculation, `World.aim`, and a test checks they agree. The lines leave out the lead on a moving ship, so they end on the part of her that will be hit.
 - They are faint while that side loads, fall short into the sea when a ship is out of reach, fade into the fog around a hidden Hush, and go away when there is nothing to aim at. Settings can hide them.
 
