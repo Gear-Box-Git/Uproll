@@ -46,8 +46,11 @@ export function human(w, dt, st, { goal = 'sink', skill = 0.45 } = {}) {
     const e = angDiff(p.heading, want) + (R() - 0.5) * 0.3; st.key = Math.abs(e) < 0.16 ? 0 : Math.sign(e);
   }
   let zone = goal === 'sink' ? 'hull' : t.sails > 0 ? 'sails' : 'guns'; if (goal === 'sink' && t.def.armour) zone = t.stun > 0.3 ? 'hull' : 'guns';
-  // on a flat sea the only roll is the one you make by turning
-  if (w.sea.maxAmp < 0.3 && live.length) for (const k of [1, -1]) if (p.reload[k] <= 0 && w.target(p, k) === t) { const off = angDiff(p.heading + k * Math.PI / 2, to) * k, go = zone === 'sails' ? k : zone === 'hull' ? -k : 0; if (Math.abs(off) < 0.4) { st.key = go; st.think = 0.1; } }
+  // On a flat sea the only roll is the one you make by turning, so start a little wide of the
+  // target and swing the guns across it: towards it to lift them, away from it to drop them.
+  if (w.sea.maxAmp < 0.3 && live.length && d < 50) { const k = st.side || 1; if (p.reload[k] <= 0.6) { const off = angDiff(p.heading + k * Math.PI / 2, to) * k, dir = zone === 'sails' ? 1 : zone === 'hull' ? -1 : 0; if (!dir) st.key = Math.abs(off) < 0.08 ? 0 : k * Math.sign(off); else { if (st.wide === undefined || off * dir < -0.2) st.wide = 1; if (st.wide && off * dir > 0.5) st.wide = 0; st.key = k * dir * (st.wide ? -1 : 1); } st.think = 0.1; } }
+  // steers round a crate dead ahead, when it notices
+  const box = w.crates.find((c) => c.wet && dist2d(p, c) < 26 && Math.abs(angDiff(p.heading, Math.atan2(c.x - p.x, c.z - p.z))) < 0.45); if (box && ((st.sees ??= new WeakMap()).get(box) ?? (st.sees.set(box, R() < 0.5 + 0.4 * skill), st.sees.get(box)))) { st.key = angDiff(p.heading, Math.atan2(box.x - p.x, box.z - p.z)) > 0 ? -1 : 1; st.think = 0.1; }
   p.steer += (st.key - p.steer) * Math.min(1, dt * 9);
   // trigger: likes the right part of the roll, settles for less when bored
   const on = st.on ??= { 1: 0, '-1': 0 };

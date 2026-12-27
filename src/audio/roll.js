@@ -20,7 +20,7 @@ export class RollWatch {
     if (Math.abs(this.off) < 0.02) this.off = 0;
     const sets = []; for (const c of sea.comps) { (sets.find((s) => s.rate === c.rate) || sets[sets.push(Object.assign([], { rate: c.rate, om: c.om })) - 1]).push(c); }
     const two = sets.length > 1, om = sets.reduce((s, q) => s + q.om, 0) / sets.length, unit = Math.PI / om, ox = p.x - sea.ax, oz = p.z - sea.az;
-    const lean = p.def.lean * (w.fit.keel === 'rocking' ? 2.15 : 1), soft = p.sail < 0.6 ? 0.82 : 1, still = p.state !== 'fight';
+    const lean = w.helmLean(), soft = p.sail < 0.6 ? 0.82 : 1, still = p.state !== 'fight';
     let h = p.heading, yaw = p.yaw, yd = this.yd, ln = p.leanNow, last = this.ph; const R = [], C = [], E = []; let big = 0;
     for (let i = 0, t = 0; t <= far; i++, t = i * H) {
       const px = Math.cos(h), pz = -Math.sin(h); let r = 0; const ph = [];

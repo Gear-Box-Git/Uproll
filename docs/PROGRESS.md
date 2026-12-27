@@ -33,9 +33,14 @@
 - The lines and the shots share one calculation, `World.aim`, and a test checks they agree. The lines leave out the lead on a moving ship, so they end on the part of her that will be hit.
 - They are faint while that side loads, fall short into the sea when a ship is out of reach, fade into the fog around a hidden Hush, and go away when there is nothing to aim at. Settings can hide them.
 
+## 8. Straight guns and a ship that earns its patches (1.2.0)
+- Player feedback: too much auto aim. Our guns now fire straight out from the side. Each gun hits whatever is on its own line, and shots carry the ship's own motion. Rivals still point their guns, as before.
+- Rebalanced with the human-like robot: faster shot (150 m/s, so a crossing ship needs only a little lead), 1.25 damage, never fewer than two working guns, guns mend faster in a fight, softer Pan and a weaker Hush, crates hurt less, and the helm tips the ship further on the flat Pan.
+- She starts neat: red planks, one yellow stripe, plain sails. Each repair at sea nails on boards from the ships you robbed. The harbour mends the rest with odd timber, and torn sails come back with squares of cloth. It is all kept in the save (`mends` in `profile.js`).
+
 ## Known shortfalls
 - The music has been measured but we have not heard it.
 - Not yet tried with a physical controller. We have not run the Windows build ourselves.
-- The Crossing is the hardest water before the boss, and two Snipes together there can feel rough. Its voyages also run long, near 11 minutes.
+- The Pan is the slowest water. A robot needs about 17 minutes a voyage, because a flat sea makes you swing the guns by hand.
 - Sinking your very first ship brings home too few planks for a part, so it takes a second ship.
 - Hush's faces overlap a little while half faded. The harbour cards cover part of the ship.

@@ -2,7 +2,7 @@
 // so the balance tests in tools/ can sail hundreds of fights in seconds.
 import { clamp, lerp, damp, smooth, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
 import { Sea } from './waves.js';
-import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, ROLL_MAX, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
+import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, ROLL_MAX, SHOT, BIGSHOT, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
 import { think } from './ai.js';
 
 let nextId = 1;
@@ -55,9 +55,12 @@ export class World {
   levelOf(ship) { return ship === this.player && this.fit.keel === 'rocking' ? LEVEL * 0.72 : LEVEL; }
   elevation(ship, side) { return side * ship.roll; }
   zone(ship, side) { return zoneOf(this.elevation(ship, side), this.levelOf(ship)); }
-  gunCount(ship) { return Math.min(ship.def.guns, Math.max(ship === this.player ? 1 : 0, Math.ceil((ship.def.guns * ship.guns) / ship.maxGuns - 0.001))); }
+  gunCount(ship) { return Math.min(ship.def.guns, Math.max(ship === this.player ? 2 : 0, Math.ceil((ship.def.guns * ship.guns) / ship.maxGuns - 0.001))); }
   /** The ship a side's guns would hit now, or null. */
   target(ship, side, slack = 0) {
+    if (ship === this.player && !slack) { // straight out: the ship most of our guns are pointing at
+      const n = new Map(); let top = null; for (const g of this.muzzles(ship, side)) { const c = this.cast(g, 0); if (c) n.set(c.ship, (n.get(c.ship) || 0) + 1); } for (const [s, k] of n) if (!top || k > n.get(top)) top = s; return top;
+    }
     const beam = ship.heading + side * Math.PI / 2; let best = null, bd = 1e9;
     const foes = ship === this.player ? this.live() : [this.player];
     for (const f of foes) {
@@ -71,33 +74,53 @@ export class World {
     return best;
   }
 
-  /**
-   * Where each gun's shot would go if it fired now, before any spread. The aiming
-   * lines are drawn from this and fire() uses it, so the lines can't lie.
-   */
-  aim(ship, side, single = false) {
-    const elev = this.elevation(ship, side), tgt = this.target(ship, side), n = single ? 1 : this.gunCount(ship), p = portDir(ship.heading), f = forward(ship.heading), list = [];
-    for (let i = 0; i < n; i++) {
-      const off = single ? 0 : (i - (n - 1) / 2) * Math.min(2.4, 10 / Math.max(1, n - 1));
-      const sx = ship.x + p.x * side * ship.def.beam * 0.55 + f.x * off, sz = ship.z + p.z * side * ship.def.beam * 0.55 + f.z * off;
-      let ex, ez, d, lx = 0, lz = 0; // l: how far ahead of a moving ship the guns lead
-      if (tgt) {
-        d = dist2d(ship, tgt); const T = d / 66, tf = forward(tgt.heading);
-        lx = tf.x * tgt.speed * T; lz = tf.z * tgt.speed * T; ex = tgt.x + lx + f.x * off * 0.95; ez = tgt.z + lz + f.z * off * 0.95;
-      } else { d = clamp(48 + elev * 190, 18, RANGE); ex = sx + p.x * side * d; ez = sz + p.z * side * d; }
-      list.push({ sx, sz, sy: 2.6 + elev * 2, ex, ez, lx, lz, ey: tgt ? this.aimY(tgt, elev, this.levelOf(ship)) : 0, d, arc: 1.2 + d * 0.03 });
-    }
+  /** Where each gun on a side stands, and the way it points: straight out. */
+  muzzles(ship, side, single = false) {
+    const n = single ? 1 : this.gunCount(ship), p = portDir(ship.heading), f = forward(ship.heading), out = ship.def.beam * 0.55, list = [];
+    for (let i = 0; i < n; i++) { const off = single ? 0 : (i - (n - 1) / 2) * Math.min(2.4, 10 / Math.max(1, n - 1)); list.push({ x: ship.x + p.x * side * out + f.x * off, z: ship.z + p.z * side * out + f.z * off, dx: p.x * side, dz: p.z * side, off }); }
     return list;
   }
-  fire(ship, side, { power = 1, single = false } = {}) {
-    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship)), tgt = this.target(ship, side), p = portDir(ship.heading), wild = ship.wild > 0 ? 9 : 0, shots = this.aim(ship, side, single), n = shots.length;
-    shots.forEach((s, i) => {
-      let { ex, ez } = s;
-      if (tgt) { const acc = 0.35 + s.d * 0.022 + wild; ex += this.r.gauss() * acc; ez += this.r.gauss() * acc; }
-      else { const q = this.r.range(-3, 3); ex += p.x * side * q; ez += p.z * side * q; }
-      this.balls.push({ sx: s.sx, sz: s.sz, x: s.sx, z: s.sz, y: 2.4, sy: s.sy, ex, ez, ey: s.ey, t: -i * 0.055, T: Math.hypot(ex - s.sx, ez - s.sz) / (single ? 58 : 66), zone, dmg: ship.def.dmg * power, from: ship, tgt, big: single, gun: single ? 2 : i, side, elev, arc: s.arc });
+  /**
+   * The first ship on a gun's line, and how far off its middle is. speed 0 asks about now. Otherwise
+   * it allows for how far she and we will have sailed by the time the shot gets there.
+   */
+  cast(g, speed) {
+    const pf = forward(this.player.heading), pv = this.player.speed; let best = null;
+    for (const s of this.live()) {
+      const f = forward(s.heading), p = portDir(s.heading), T = speed ? dist2d(g, s) / speed : 0, x = s.x + (f.x * s.speed - pf.x * pv) * T - g.x, z = s.z + (f.z * s.speed - pf.z * pv) * T - g.z;
+      // clip the line against her deck, seen as a box
+      let a = 0, b = RANGE; for (const [ax, half] of [[f, s.def.len / 2 + 1], [p, s.def.beam / 2 + 1]]) { const o = x * ax.x + z * ax.z, v = g.dx * ax.x + g.dz * ax.z; if (Math.abs(v) < 1e-6) { if (Math.abs(o) > half) b = -1; continue; } const u = (o - half) / v, q = (o + half) / v; a = Math.max(a, Math.min(u, q)); b = Math.min(b, Math.max(u, q)); }
+      if (a <= b && (!best || a < best.near)) best = { ship: s, near: a, d: (a + b) / 2 };
+    }
+    return best;
+  }
+  /**
+   * Where each gun's shot would go if it fired now, before any spread. Ours fly straight out from the
+   * side, carried along with the ship. The aiming lines are drawn from this, as things stand now.
+   * With lead, it allows for the rival's own way through the water, which is what fire() needs.
+   */
+  aim(ship, side, single = false, lead = false) {
+    const elev = this.elevation(ship, side), level = this.levelOf(ship), sy = 2.6 + elev * 2, guns = this.muzzles(ship, side, single);
+    if (ship === this.player) {
+      const v = single ? BIGSHOT : SHOT, f = forward(ship.heading), reach = clamp(48 + elev * 190, 18, RANGE);
+      return guns.map((g) => { const c = this.cast(g, lead ? v : 0), d = c ? c.d : reach, T = d / v, k = lead ? ship.speed * T : 0; return { sx: g.x, sz: g.z, sy, ex: g.x + g.dx * d + f.x * k, ez: g.z + g.dz * d + f.z * k, ey: c ? this.aimY(c.ship, elev, level) : 0, d, T, near: c ? c.near : d, tgt: c ? c.ship : null, arc: 1.2 + d * 0.03 }; });
+    }
+    const tgt = this.target(ship, side); // rivals still point their guns at us
+    return guns.map((g) => {
+      if (!tgt) { const d = clamp(48 + elev * 190, 18, RANGE); return { sx: g.x, sz: g.z, sy, ex: g.x + g.dx * d, ez: g.z + g.dz * d, ey: 0, d, tgt, arc: 1.2 + d * 0.03 }; }
+      const d = dist2d(ship, tgt), k = tgt.speed * d / 66, tf = forward(tgt.heading), f = forward(ship.heading);
+      return { sx: g.x, sz: g.z, sy, ex: tgt.x + tf.x * k + f.x * g.off * 0.95, ez: tgt.z + tf.z * k + f.z * g.off * 0.95, ey: this.aimY(tgt, elev, level), d, tgt, arc: 1.2 + d * 0.03 };
     });
-    this.emit('fire', { ship, side, zone, n, big: single, power, elev, tgt });
+  }
+  fire(ship, side, { power = 1, single = false } = {}) {
+    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship)), mine = ship === this.player, p = portDir(ship.heading), wild = ship.wild > 0 ? 9 : 0, shots = this.aim(ship, side, single, true), n = shots.length;
+    shots.forEach((s, i) => {
+      let { ex, ez } = s; const acc = (mine ? 0.25 + s.d * 0.011 : 0.35 + s.d * 0.022) + wild;
+      if (s.tgt) { ex += this.r.gauss() * acc; ez += this.r.gauss() * acc; }
+      else { const q = this.r.range(-3, 3); ex += p.x * side * q; ez += p.z * side * q; }
+      this.balls.push({ sx: s.sx, sz: s.sz, x: s.sx, z: s.sz, y: 2.4, sy: s.sy, ex, ez, ey: s.ey, t: -i * 0.055, T: s.T || Math.hypot(ex - s.sx, ez - s.sz) / (single ? 58 : 66), zone, dmg: ship.def.dmg * power, from: ship, tgt: s.tgt, big: single, gun: single ? 2 : i, side, elev, arc: s.arc });
+    });
+    this.emit('fire', { ship, side, zone, n, big: single, power, elev, tgt: mine ? shots.find((s) => s.tgt)?.tgt || null : shots[0].tgt });
     return zone;
   }
 
@@ -117,6 +140,8 @@ export class World {
       const y0 = this.sea.height(b.sx, b.sz) + b.sy, y1 = this.sea.height(b.ex, b.ez) + ey;
       b.y = lerp(y0, y1, u) + b.arc * 4 * u * (1 - u);
       if (b.lane) { if (this.inside(this.player, b.x, b.z, 0.4) && this.player.state === 'fight') { b.tgt = this.player; this.land(b); continue; } }
+      // A ship that sails into the path of one of our shots stops it.
+      if (!b.tgt && b.from === this.player && u > 0.1 && u < 1) { const s = this.live().find((q) => this.inside(q, b.x, b.z, 0.4)); if (s) { b.tgt = s; b.y = this.sea.height(b.x, b.z) + this.aimY(s, b.elev, this.levelOf(b.from)); this.land(b); continue; } }
       if (u >= 1) this.land(b);
     }
     this.balls = this.balls.filter((b) => !b.dead);
@@ -162,7 +187,7 @@ export class World {
     // With no guns left to break, a level shot carries on into the hull.
     const spill = zone === 'guns' && !mine && t.guns <= 0;
     if (spill) { t.hull = Math.max(0, t.hull - dmg * 0.6); }
-    if (zone === 'sails') { const was = t.sails; t.sails = Math.max(0, t.sails - dmg); if (was > 0 && t.sails <= 0) this.emit('sailsGone', { ship: t }); }
+    if (zone === 'sails') { const was = t.sails; t.sails = Math.max(0, t.sails - dmg); t.torn = (t.torn || 0) + was - t.sails; if (was > 0 && t.sails <= 0) this.emit('sailsGone', { ship: t }); }
     else if (zone === 'guns') {
       const was = t.guns; t.guns = Math.max(0, t.guns - dmg);
       if (was > 0 && t.guns <= 0) this.emit('gunsGone', { ship: t });
@@ -250,9 +275,9 @@ export class World {
     if (this.holdTotal() < PATCH_COST) { this.emit('nopatch', { why: 'planks' }); return false; }
     if (this.t < (p.patchT || 0)) { this.emit('nopatch', { why: 'busy' }); return false; }
     if (this.rivals().length) p.patchT = this.t + PATCH_REST; // the crew needs a moment between holes in a fight
-    this.takePlanks(PATCH_COST); p.hull = Math.min(p.maxHull, p.hull + 1.5); p.holes.pop();
+    const had = { ...this.hold }; this.takePlanks(PATCH_COST); const kinds = Object.keys(had).flatMap((k) => Array(had[k] - (this.hold[k] || 0)).fill(k)), hole = p.holes.pop(); p.hull = Math.min(p.maxHull, p.hull + 1.5);
     if (p.hull >= p.maxHull - 0.2) p.holes = [];
-    this.emit('patch', { ship: p }); return true;
+    this.emit('patch', { ship: p, hole, kinds }); return true;
   }
 
   // ---- player orders ------------------------------------------------------
@@ -281,6 +306,8 @@ export class World {
   }
 
   // ---- movement -----------------------------------------------------------
+  /** How far our ship leans for each bit of turn. On a flat sea the helm is all the roll there is, so it does more. */
+  helmLean() { return this.player.def.lean * (this.fit.keel === 'rocking' ? 2.15 : 1) * (this.sea.maxAmp < 0.3 ? 1.6 : 1); }
   move(s, dt) {
     const d = s.def, mine = s === this.player;
     let top, rate;
@@ -297,7 +324,7 @@ export class World {
     s.yaw = damp(s.yaw, s.steer * rate * bite, mine ? 3.2 : 1.8, dt);
     s.heading += s.yaw * dt;
     if (!(this.claim && mine)) { const f = forward(s.heading); s.x += f.x * s.speed * dt; s.z += f.z * s.speed * dt; }
-    let lean = d.lean * (mine && this.fit.keel === 'rocking' ? 2.15 : 1);
+    const lean = mine ? this.helmLean() : d.lean;
     s.leanNow = damp(s.leanNow, clamp(s.yaw * lean, -0.45, 0.45), 4, dt);
     s.waveRoll = this.sea.roll(s) * (mine && s.sail < 0.6 ? 0.82 : 1) * (d.boss ? 0.35 : s.kind === 'kettle' ? 0.8 : 1);
     s.roll = clamp(s.waveRoll + s.leanNow, -0.5, 0.5);
@@ -341,7 +368,7 @@ export class World {
     for (const c of this.crates) {
       c.t += dt; const u = Math.min(1, c.t / 1.1); c.px = lerp(c.sx, c.x, u); c.pz = lerp(c.sz, c.z, u); c.py = u < 1 ? 14 * u * (1 - u) + 2 * (1 - u) : 0;
       if (u >= 1 && !c.wet) { c.wet = true; this.emit('splash', { x: c.x, y: 0, z: c.z }); }
-      if (c.wet && p.state === 'fight' && this.inside(p, c.x, c.z, 1.4)) { c.dead = true; p.slow = 1.6; p.speed *= 0.45; this.damage(p, 'hull', 0.35, { x: c.x, y: 1, z: c.z, along: 7, across: 1, soft: true }); this.emit('crate', { x: c.x, z: c.z }); }
+      if (c.wet && p.state === 'fight' && this.inside(p, c.x, c.z, 1.4)) { c.dead = true; p.slow = 1.6; p.speed *= 0.45; this.damage(p, 'hull', 0.18, { x: c.x, y: 1, z: c.z, along: 7, across: 1, soft: true }); this.emit('crate', { x: c.x, z: c.z }); }
       if (c.t > 40) c.dead = true;
     }
     this.crates = this.crates.filter((c) => !c.dead);
@@ -356,7 +383,7 @@ export class World {
     if (this.charge) this.charge.t += dt;
     // Sails and guns mend themselves, slowly. Holes only mend with planks.
     const quiet = !this.rivals().some((s) => !s.ai.hold) && !this.claim, mend = quiet ? 0.5 : 0.07;
-    if (p.state === 'fight') { p.sails = Math.min(p.maxSails, p.sails + mend * dt); p.guns = Math.min(p.maxGuns, p.guns + mend * dt); }
+    if (p.state === 'fight') { p.sails = Math.min(p.maxSails, p.sails + mend * dt); p.guns = Math.min(p.maxGuns, p.guns + mend * (quiet ? 1 : 2.4) * dt); }
     for (const s of this.ships) {
       s.stateT += dt; s.age += dt;
       if (s !== p) {

@@ -8,7 +8,7 @@ export function newProfile() {
   return {
     v: VERSION, stock: {}, won: ['ladle'], built: [], fit: { bow: null, guns: null, keel: null }, hullLvl: 0,
     hullPlanks: Array.from({ length: HULL_PLANKS }, () => 'own'), unlocked: 1, water: 'nursery', beaten: {}, boss: 0, tide: 0,
-    taught: {}, voyage: null, seen: {}, stats: { voyages: 0, sunk: 0, claimed: 0, lost: 0, planks: 0, fired: 0, hits: 0, time: 0, best: 0, bounces: 0 },
+    taught: {}, voyage: null, seen: {}, stats: { voyages: 0, sunk: 0, claimed: 0, lost: 0, planks: 0, fired: 0, hits: 0, time: 0, best: 0, bounces: 0 }, mends: { hull: [], sails: 0 },
   };
 }
 const KINDS = [...Object.values(RIVALS).map((r) => r.plank), BOSS.plank];
@@ -27,12 +27,31 @@ export function repair(p) {
   for (const k in d.stats) if (Number.isFinite(p.stats?.[k])) out.stats[k] = p.stats[k]; for (const k in CAPTAINS) if (p.beaten?.[k] > 0) out.beaten[k] = p.beaten[k];
   if (!out.won.includes('ladle')) out.won.push('ladle');
   for (const s of SLOTS) if (out.fit[s] && (!PARTS[out.fit[s]] || !out.built.includes(out.fit[s]))) out.fit[s] = null;
-  out.hullPlanks = Array.isArray(p.hullPlanks) && p.hullPlanks.length === HULL_PLANKS ? p.hullPlanks.map((k) => (KINDS.includes(k) ? k : 'own')) : d.hullPlanks;
+  out.hullPlanks = Array.isArray(p.hullPlanks) && p.hullPlanks.length === HULL_PLANKS ? p.hullPlanks.map((k) => (k === 'odd' || KINDS.includes(k) ? k : 'own')) : d.hullPlanks;
   const num = (v, a, b, f) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.floor(v))) : f);
   out.unlocked = num(out.unlocked, 1, 5, 1); out.hullLvl = num(out.hullLvl, 0, HULL_COSTS.length, 0); out.boss = num(out.boss, 0, 1e6, 0); out.tide = num(out.tide, 0, 9, 0);
   out.stock = pile(p.stock); if (!waters(out).includes(out.water)) out.water = WATER_ORDER[out.unlocked - 1];
+  out.mends = repairMends(p.mends); if (Number.isFinite(p.stats?.mended)) out.stats.mended = p.stats.mended;
   out.voyage = repairVoyage(p.voyage, out, num); out.v = VERSION; return out;
 }
+/** The ship starts out neat. Every repair leaves a mark: odd boards over old holes and squares of cloth on the sails. */
+export const MAX_BOARDS = 20, MAX_CLOTHS = 14;
+/** Nail boards over a hole. a: metres from midships. s: which side. kinds: whose planks they were ('odd' is harbour timber). */
+export function mendHull(p, hole, kinds) {
+  const n = p.stats.mended = (p.stats.mended || 0) + 1, r = (k) => { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }; // the same for the same repair, so a saved ship looks the same next time
+  const b = { a: Math.round((hole ? hole.a : r(1) * 13 - 7) * 10) / 10, s: hole ? hole.s : r(2) < 0.5 ? 1 : -1, v: Math.round((0.6 + r(3) * 0.26) * 100) / 100, r: Math.round((r(4) - 0.5) * 60) / 100, k: kinds.slice(0, 3) };
+  p.mends.hull = p.mends.hull.filter((o) => o.s !== b.s || Math.abs(o.a - b.a) > 2.3 || Math.abs(o.v - b.v) > 0.16); p.mends.hull.push(b); // new boards replace any they would cover
+  if (p.mends.hull.length > MAX_BOARDS) p.mends.hull.shift();
+  // and a few whole planks along the hull are swapped out for good
+  for (let i = 0; i < kinds.length; i++) { const at = Math.floor(r(5 + i) * p.hullPlanks.length); if (p.hullPlanks[at] === 'own') p.hullPlanks[at] = kinds[i]; }
+}
+export function mendSails(p, n = 1) { p.mends.sails = Math.min(MAX_CLOTHS, p.mends.sails + n); }
+/** The harbour puts right what the voyage broke, with whatever timber and cloth it has. */
+export function mendHome(p, ship, lost) {
+  const n = lost ? 5 : Math.max(0, Math.ceil((ship.maxHull - ship.hull) / 1.5 - 0.2)); for (let i = 0; i < n; i++) mendHull(p, lost ? null : ship.holes[i], ['odd', 'odd']);
+  mendSails(p, lost ? 2 : Math.floor((ship.torn || 0) / 5));
+}
+const repairMends = (m) => { const ok = ['odd', ...KINDS]; return { hull: (Array.isArray(m?.hull) ? m.hull : []).filter((b) => b && [b.a, b.v, b.r].every(Number.isFinite) && Math.abs(b.s) === 1 && Array.isArray(b.k) && b.k.length && b.k.every((k) => ok.includes(k))).slice(-MAX_BOARDS), sails: Number.isFinite(m?.sails) ? Math.min(MAX_CLOTHS, Math.max(0, Math.floor(m.sails))) : 0 }; };
 export const planks = (p) => Object.values(p.stock).reduce((a, b) => a + b, 0);
 export const maxHull = (p) => 10 + p.hullLvl * 1.5;
 /** Spend planks. Each one is nailed onto the hull in its own colour. */

@@ -2,7 +2,7 @@
 // and the next rival on the other.
 import { World } from './world.js';
 import { WATERINFO, WATER_ORDER, legBonus } from './data.js';
-import { maxHull } from './profile.js';
+import { maxHull, mendHome } from './profile.js';
 import { angDiff, dist2d, forward, clamp } from './util.js';
 
 const HOME_AT = 50, ENGAGE_AT = 88, SIGHT = 205;
@@ -14,7 +14,7 @@ export class Voyage {
     this.water = this.open ? (resume?.water || 'nursery') : water;
     const w = this.world = new World(this.water, seed);
     w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile);
-    w.sting = this.open && this.leg ? 1.3 : { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 2.1, deep: 1.6 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
+    w.sting = this.open && this.leg ? 1.3 : { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.25, deep: 1.5 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
     this.phase = 'out'; this.t = 0; this.light = { x: 62, z: -46, rise: 1 }; this.next = []; this.bossDown = false; this.far = 0; this.done = false; this.first = true;
     if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 });
       // Left on the last page: the ending is still owed.
@@ -144,6 +144,7 @@ export class Voyage {
       for (const k in w.hold) prof.stock[k] = (prof.stock[k] || 0) + w.hold[k]; prof.stats.planks += this.result.planks;
       this.result.newParts = this.result.parts.filter((k) => !prof.won.includes(k)); for (const k of this.result.newParts) prof.won.push(k);
     } else prof.stats.lost++;
+    mendHome(prof, w.player, how === 'lost');
     w.emit('voyageOver', { how });
   }
 }

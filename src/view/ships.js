@@ -19,6 +19,7 @@ export function makeSail(fn, col, { nx = 10, ny = 12, seed = 1, mat = sharedDoub
   order.forEach(([, k, s, t], o) => { p2.set(P.subarray(k * 9, k * 9 + 9), o * 9); n2.set(M.subarray(k * 9, k * 9 + 9), o * 9); _c.set(col(s, t)); for (let v = 0; v < 3; v++) c2.set([_c.r, _c.g, _c.b], o * 9 + v * 3); });
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(p2, 3)); out.setAttribute('normal', new THREE.BufferAttribute(n2, 3)); out.setAttribute('color', new THREE.BufferAttribute(c2, 3));
   const m = new THREE.Mesh(out, mat); m.castShadow = m.receiveShadow = true;
+  m.userData.dye = (col2) => { order.forEach(([, , s, t], o) => { _c.set(col2(s, t)); for (let v = 0; v < 3; v++) c2.set([_c.r, _c.g, _c.b], o * 9 + v * 3); }); out.attributes.color.needsUpdate = true; };
   m.userData.tear = (u) => { out.setDrawRange(0, Math.round(N * (1 - u)) * 3); }; return m;
 }
 const squareSail = (top, bot, h, bulge, color, patches = [], seed = 1) => makeSail((s, t) => {
@@ -195,8 +196,8 @@ export function buildPlayer(profile) {
   s.rope(k, [0, s.form(1, 1)[1] + 1.4, s.form(1, 1)[2] + 2.4], [0, 13.6, 4.4]);
   s.put(k); s.rigged();
   const T = C.saffron, m1 = s.addMast(-1.7, 15.8, { yard: [[8, 8.4], [14, 6]], nest: [8.8, C.cream], flag: C.red, flagLen: 2.8, r: 0.36, falls: false }), m2 = s.addMast(4.3, 14.2, { yard: [[7.6, 7.8], [12.9, 5.6]], nest: [8.4, C.cream], r: 0.34, falls: false });
-  s.hang(m1, squareSail(5.6, 7.4, 4.9, 1.9, T, [[0.5, 0.8, 0.33, 0.67, '#3b8d86'], [0.1, 0.3, 0.58, 0.83, '#f7ead0']], 3), 0, 13.9, 0.45); s.hang(m2, squareSail(5.2, 6.8, 4.5, 1.8, T, [[0.2, 0.5, 0.33, 0.67, '#3b8d86']], 5), 0, 12.8, 0.42);
-  s.hang(m1, squareSail(8, 9.2, 5.6, 2.3, T, [[0.1, 0.4, 0.16, 0.42, C.redL], [0.6, 0.9, 0.5, 0.83, '#f7ead0']], 7), 0, 7.9, 0.45); s.hang(m2, squareSail(7.4, 8.6, 5.4, 2.2, T, [[0.5, 0.8, 0.25, 0.58, C.redL], [0.1, 0.4, 0.5, 0.83, '#3b8d86']], 9), 0, 7.5, 0.42);
+  s.hang(m1, squareSail(5.6, 7.4, 4.9, 1.9, T, [], 3), 0, 13.9, 0.45); s.hang(m2, squareSail(5.2, 6.8, 4.5, 1.8, T, [], 5), 0, 12.8, 0.42);
+  s.hang(m1, squareSail(8, 9.2, 5.6, 2.3, T, [], 7), 0, 7.9, 0.45); s.hang(m2, squareSail(7.4, 8.6, 5.4, 2.2, T, [], 9), 0, 7.5, 0.42);
   s.topsails = s.sails.slice(0, 2); s.setFurl = (full) => { s.wantFurl = full ? 1 : 0.25; };
   s.wantFurl = 1;
   s.addCrew({ top: '#7c3fa0', hat: C.red, style: 'wide', skin: C.skin3, scale: 1.12 }, 0, -4.45, 0, null, 'wheel'); // Captain Odd Tamarind
@@ -207,12 +208,29 @@ export function buildPlayer(profile) {
     for (const sd of [1, -1]) s.guns[sd].forEach((g, i) => { g.visible = fit.guns !== 'kettleguns' || i === 0 || i === 4; });
   };
   s.setParts(profile.fit);
+  s.setMends = (m) => showMends(s, m); s.setMends(profile.mends);
   s.setPlanks = (list) => s.rebuildHull(colourFrom(list));
   s.extra = (st, dt) => { s.wantFurl = st.sail > 0.6 ? 1 : 0.2; s.furl += (s.wantFurl - s.furl) * Math.min(1, dt * 2.5); for (const m of s.topsails) { m.scale.y = Math.max(0.12, s.furl); m.scale.z *= 0.15 + 0.85 * s.furl; } };
   return s;
 }
 const roof = (w, d, h, c) => { const a = [-w / 2, 0, -d / 2], b = [w / 2, 0, -d / 2], e = [w / 2, 0, d / 2], f = [-w / 2, 0, d / 2], p = [-w / 2 + 1, h, 0], q = [w / 2 - 1, h, 0]; return [[a, p, q, c], [a, q, b, c], [e, q, p, c], [e, p, f, c], [f, p, a, c], [b, q, e, c]]; };
-const colourFrom = (list) => (row, i, side) => { const k = list[(i * 7 + row) % list.length] || 'own', a = PLANKS[k] || PLANKS.own; return a[(i * 5 + row * 3 + (side > 0 ? 0 : 2)) % a.length]; };
+/** Squares of cloth, in the order they get sewn on: which sail, then left, right, top and bottom, then colour. */
+const CLOTHS = [[2, 0.1, 0.4, 0.16, 0.42, C.redL], [3, 0.5, 0.8, 0.25, 0.58, '#3b8d86'], [2, 0.6, 0.9, 0.5, 0.83, '#f7ead0'], [0, 0.5, 0.8, 0.33, 0.67, '#3b8d86'], [3, 0.1, 0.4, 0.5, 0.83, C.redL], [1, 0.2, 0.5, 0.33, 0.67, '#f7ead0'], [0, 0.1, 0.3, 0.58, 0.83, C.redL], [2, 0.5, 0.7, 0.08, 0.33, '#3b8d86'], [3, 0.6, 0.9, 0.66, 0.92, '#f7ead0'], [1, 0.6, 0.9, 0.5, 0.83, '#3b8d86'], [2, 0.1, 0.4, 0.58, 0.83, '#8f66f0'], [3, 0.1, 0.3, 0.08, 0.33, '#f2789c'], [0, 0.6, 0.9, 0.08, 0.25, '#f7ead0'], [1, 0.1, 0.4, 0.75, 1, C.redL]];
+/** Everything that has been mended so far: crooked boards nailed over old holes, and cloth sewn to the sails. */
+function showMends(s, mends = { hull: [], sails: 0 }) {
+  if (s.boards) { s.boards.geometry.dispose(); s.body.remove(s.boards); s.boards = null; }
+  if (mends.hull.length) {
+    const k = new Kit(), T = []; mends.hull.forEach((m, n) => {
+      const u = Math.min(0.86, Math.max(0.12, m.a / s.len + 0.5)), lift = 0.05 + (n % 5) * 0.012, N = m.k.length;
+      const at = (along, up, out) => { const c = Math.cos(m.r), z = Math.sin(m.r); return s.side(m.s, Math.min(0.97, Math.max(0.03, u + (along * c - up * z) / s.len)), Math.min(0.98, Math.max(0.12, m.v + (along * z + up * c) / 4.2)), out).toArray(); };
+      const strip = (x0, x1, y0, y1, out, c) => { for (let i = 0; i < 4; i++) { const a = x0 + (x1 - x0) * i / 4, b = x0 + (x1 - x0) * (i + 1) / 4, p = at(a, y0, out), q = at(b, y0, out), r = at(b, y1, out), t = at(a, y1, out); if (m.s < 0) T.push([p, q, r, c], [p, r, t, c]); else T.push([p, r, q, c], [p, t, r, c]); } };
+      m.k.forEach((kind, i) => { const tone = PLANKS[kind] || PLANKS.odd, c = tone[(n * 5 + i * 3) % tone.length], y = (i - N / 2) * 0.58, half = 1.35 + ((n * 7 + i * 5) % 4) * 0.16, slip = ((n + i * 2) % 3 - 1) * 0.2; strip(slip - half - 0.07, slip + half + 0.07, y - 0.05, y + 0.57, lift, '#5a2a22'); strip(slip - half, slip + half, y + 0.02, y + 0.5, lift + 0.05, c); for (const e of [-1, 1]) k.box(0.1, 0.1, 0.1, C.navy, { p: at(slip + e * (half - 0.2), y + 0.26, lift + 0.07) }); });
+    });
+    k.tris(T); s.boards = k.mesh(); s.body.add(s.boards); s.fadeIn?.(s.boards);
+  }
+  s.sails.forEach((m, i) => { const mine = CLOTHS.slice(0, mends.sails).filter((c) => c[0] === i); m.userData.dye((x, y) => { let c = C.saffron; for (const q of mine) if (x > q[1] && x < q[2] && y > q[3] && y < q[4]) c = q[5]; return c; }); });
+}
+const colourFrom = (list) => (row, i, side) => { const k = list[(i * 7 + row) % list.length] || 'own', a = PLANKS[k] || PLANKS.own; if (a === PLANKS.own) return a[row % a.length]; return a[(i * 5 + row * 3 + (side > 0 ? 0 : 2)) % a.length]; };
 const cycle = (arr) => (row, i) => arr[(i * 5 + row * 3) % arr.length];
 const LONG = 5.2; // a captain's pennant
 
