@@ -1,0 +1,9 @@
+# Only used to wrap the packaged game into the single Uproll.exe. See tools/package.mjs for the game folder itself.
+appId: com.gearboxgit.uproll
+directories:
+  output: dist/single
+win:
+  icon: electron/icon.ico
+  signAndEditExecutable: false
+portable:
+  artifactName: Uproll.exe

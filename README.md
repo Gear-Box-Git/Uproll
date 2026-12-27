@@ -33,4 +33,9 @@ Left alone, the view follows the nearest rival. Keys can be changed in Settings.
 - `node tools/build.mjs --dev`, then `node tools/voyage-shots.mjs` or `node tools/scenes.mjs a`: play the real game in headless Chrome and save pictures to `shots/`.
 - `node tools/levels.mjs` measures the sound (build with `--dev` first), `node tools/drums.mjs` checks the drums against the roll.
 
+## Build and release
+GitHub Actions builds the Windows game (`.github/workflows/windows.yml`). Nothing needs building on your own PC.
+- Every pull request and every change to `main` is tested, packaged, then opened and closed on Windows. The finished `Uproll-Windows.zip` and single-file `Uproll.exe` are at the bottom of the run's page for 90 days.
+- To publish, raise the version in `package.json` and `src/main.js`, merge, then open Actions > Windows build > Run workflow, tick **Publish a release** and run it on `main`. A version that is already out is never replaced.
+
 See `docs/PROGRESS.md`, `docs/DECISIONS.md` and `docs/SOUND.md`.
