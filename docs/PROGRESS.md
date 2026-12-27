@@ -38,7 +38,14 @@
 - Rebalanced with the human-like robot: faster shot (150 m/s, so a crossing ship needs only a little lead), 1.25 damage, never fewer than two working guns, guns mend faster in a fight, softer Pan and a weaker Hush, crates hurt less, and the helm tips the ship further on the flat Pan.
 - She starts neat: red planks, one yellow stripe, plain sails. Each repair at sea nails on boards from the ships you robbed. The harbour mends the rest with odd timber, and torn sails come back with squares of cloth. It is all kept in the save (`mends` in `profile.js`).
 
+## 9. Playing with friends (1.3.0)
+- Up to four players, in battles or voyages together. Alone, the game plays exactly as before: 48 sets of robot fights gave the same numbers before and after.
+- Tested with pretend lines (90 ms each way, 30% of packets lost, four players at different frame rates), with real copies of the game joined through the menus, and between two simulated home routers, including a reply pasted more than three minutes late.
+- Robots: a battle round lasts about 50 seconds. Two or four robots get home from most voyages, except Largo's Deep, where about half do.
+
 ## Known shortfalls
+- Games with friends have not been played by people, or between two real homes. Some networks (many phones, some offices and schools) block direct games, and there is no relay to fall back on.
+- A friend who loses the line can't rejoin a fight that is under way. They can join the next one.
 - The music has been measured but we have not heard it.
 - Not yet tried with a physical controller. We have not run the Windows build ourselves.
 - The Pan is the slowest water. A robot needs about 17 minutes a voyage, because a flat sea makes you swing the guns by hand.

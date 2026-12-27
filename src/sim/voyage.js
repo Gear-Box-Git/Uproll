@@ -8,12 +8,12 @@ import { angDiff, dist2d, forward, clamp } from './util.js';
 const HOME_AT = 50, ENGAGE_AT = 88, SIGHT = 205;
 
 export class Voyage {
-  constructor(profile, water, { seed = (Math.random() * 1e9) | 0, resume = null } = {}) {
+  constructor(profile, water, { seed = (Math.random() * 1e9) | 0, resume = null, crews = null } = {}) {
     this.profile = profile; this.open = water === 'open'; this.route = water;
     this.leg = resume ? resume.leg : 0; this.seed = seed;
     this.water = this.open ? (resume?.water || 'nursery') : water;
-    const w = this.world = new World(this.water, seed);
-    w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile);
+    const w = this.world = new World(this.water, seed, { captains: crews?.length || 1 }); this.crowd = 1;
+    w.fit = { ...profile.fit }; const p = w.player; p.maxHull = p.hull = maxHull(profile); if (crews) this.muster(crews);
     w.sting = this.open && this.leg ? 1.3 : { nursery: 0.9, chopwater: 1.15, crossing: 1.3, pan: 1.25, deep: 1.5 }[this.water]; w.tutor = !profile.taught.done && water === 'nursery' && this.leg === 0;
     this.phase = 'out'; this.t = 0; this.light = { x: 62, z: -46, rise: 1 }; this.next = []; this.bossDown = false; this.far = 0; this.done = false; this.first = true;
     if (resume) { p.hull = clamp(resume.hull, 1, p.maxHull); p.sails = resume.sails; p.guns = resume.guns; w.hold = { ...resume.hold }; w.parts = [...resume.parts]; for (let i = 0; i < Math.floor(p.maxHull - p.hull); i++) p.holes.push({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 });
@@ -35,12 +35,13 @@ export class Voyage {
       captain = true; let c = wi.captains[0]; if (wi.captains.length > 1) c = wi.captains.find((k) => !this.profile.beaten[k]) || r.pick(wi.captains);
       kinds = c === 'comb' ? ['comb', 'comb'] : [c];
     } else kinds = lap === 0 ? wi.legs[i] : r.pick(wi.legs);
+    if (this.crowd > 2 && !captain && kinds.length < 3) kinds = [...kinds, 'snipe']; // three or more friends: someone else for them to shoot at
     return { kinds, captain, tough: (1 + lap * 0.25) * (1 + (this.profile.tide || 0) * 0.12) };
   }
   meet(leg, dist, bearing, hold = false) {
     const w = this.world, p = w.player, pl = this.plan(leg); w.leg = leg; this.next = [];
     const a = p.heading + bearing; pl.kinds.forEach((k, i) => {
-      const s = w.spawn(k, p.x + Math.sin(a) * dist + (i ? 22 : 0), p.z + Math.cos(a) * dist + (i ? 12 : 0), a + Math.PI * 0.72, { captain: pl.captain, leg: Math.min(leg, 6), tough: pl.tough });
+      const s = w.spawn(k, p.x + Math.sin(a) * dist + i * 22, p.z + Math.cos(a) * dist + i * 12, a + Math.PI * 0.72, { captain: pl.captain, leg: Math.min(leg, 6), tough: pl.tough, crowd: this.crowd });
       if (pl.kinds.length > 1 && k === 'snipe') { s.def.dmg *= 0.7; s.maxHull = s.hull *= 0.85; s.maxSails = s.sails *= 0.85; s.maxGuns = s.guns *= 0.85; } // two at once hit softer
       if (pl.kinds.length > 1 && k === 'comb') s.name = i ? 'Coarse' : 'Fine';
       s.ai.hold = hold; this.next.push(s);
@@ -63,7 +64,7 @@ export class Voyage {
   step(dt) {
     const w = this.world, p = w.player; this.t += dt;
     this.light.rise = Math.min(1, this.light.rise + dt / 2.5);
-    w.step(dt);
+    w.step(dt); w.player = p; const up = w.players.filter((q) => q.state === 'fight'), nigh = (s) => dist2d(s, w.nearest(s)); // with friends, p is the flagship
     const lx = this.light.x - p.x, lz = this.light.z - p.z, ld = Math.hypot(lx, lz) || 1;
     if (this.phase === 'out' || this.phase === 'fight') {
       const k = ld > SIGHT ? SIGHT / ld : 1; this.light.x = p.x + lx * k; this.light.z = p.z + lz * k;
@@ -71,41 +72,41 @@ export class Voyage {
       if (this.phase === 'out') { this.keepInSight(); for (const s of this.next) s.age = 0; }
       // The harbour stays open all through a fight, once you have something to bring.
       // ...but only for a captain who means it: pointed at the light, with cause to go.
-      const bound = ld < HOME_AT + 25 && !w.claim && (w.holdTotal() > 0 || p.hull < p.maxHull * 0.5) && Math.abs(angDiff(p.heading, Math.atan2(lx, lz))) < 0.6;
+      const bound = ld < HOME_AT + 25 && !w.hauling && (w.holdTotal() > 0 || p.hull < p.maxHull * 0.5) && Math.abs(angDiff(p.heading, Math.atan2(lx, lz))) < 0.6;
       this.bound = bound ? (this.bound || 0) + dt : 0; // Mid-fight it takes a longer, steadier run, so nobody goes home by accident.
       const need = !w.rivals().some((s) => dist2d(s, p) < 90) ? 1.2 : p.hull < p.maxHull * 0.5 ? 4 : 7;
       if (ld < HOME_AT + 5 && this.bound > need) { this.tally(); return this.phase === 'over' ? undefined : this.finish('home'); }
       if (ld < HOME_AT) { const q = HOME_AT / ld; this.light.x = p.x + lx * q; this.light.z = p.z + lz * q; }
     } else if (this.phase === 'choice') {
       if (ld < HOME_AT) return this.finish('home');
-      const near = Math.min(...this.next.map((s) => dist2d(s, p)));
+      const near = Math.min(...this.next.map(nigh));
       w.travel = lerpTo(w.travel, near < 110 || ld < 75 ? 1.1 : 1.9, dt * 1.5);
       this.keepInSight();
       const kd = ld > SIGHT + 10 ? (SIGHT + 10) / ld : 1; this.light.x = p.x + lx * kd; this.light.z = p.z + lz * kd;
       if (near < ENGAGE_AT) this.engage();
     }
-    if (this.phase === 'out' && this.next.some((s) => dist2d(s, p) < 90)) { this.phase = 'fight'; this.t = 0; w.emit('engage', { ships: this.next, captain: this.captain }); }
+    if (this.phase === 'out' && this.next.some((s) => nigh(s) < 90)) { this.phase = 'fight'; this.t = 0; w.emit('engage', { ships: this.next, captain: this.captain }); }
     if (this.phase === 'fight') {
       w.travel = lerpTo(w.travel, 1, dt * 2);
       const live = w.live();
       for (const s of live) {
-        const d = dist2d(s, p);
+        const d = nigh(s);
         s.farT = d > (s.state === 'crippled' ? (w.rivals().length ? 1e9 : 150) : s.ai.run ? 125 : 165) ? (s.farT || 0) + dt : 0;
         // A chase that goes nowhere ends: a runner left unhit for 40 seconds is away.
         s.runT = s.ai.run && d > 50 && w.t - (s.hurtT ?? -99) > 1 ? (s.runT || 0) + dt : 0;
         if (s.farT > 3 || s.runT > 40) { s.state = 'gone'; w.emit('escaped', { ship: s, was: s.sails <= 0 && s.guns <= 0 }); }
       }
       // Hauling is noisy. Out in richer water it can bring company.
-      if (w.claim && this.leg >= 1 && !this.noise && !w.claim.ship.def.boss && w.claim.t > 0.6) { this.noise = true; if (w.r() < 0.3) { const a = p.heading + Math.PI * w.r.range(0.7, 1.3); const s = w.spawn('snipe', p.x + Math.sin(a) * 120, p.z + Math.cos(a) * 120, a + Math.PI, { leg: this.leg }); s.reload[1] = s.reload[-1] = 1.5; w.emit('intruder', { ship: s }); } }
-      if (!w.live().length && !w.claim && p.state === 'fight') {
+      if (w.hauling && this.leg >= 1 && !this.noise && !w.hauling.ship.def.boss && w.hauling.t > 0.6) { this.noise = true; if (w.r() < 0.3) { const a = p.heading + Math.PI * w.r.range(0.7, 1.3); const s = w.spawn('snipe', p.x + Math.sin(a) * 120, p.z + Math.cos(a) * 120, a + Math.PI, { leg: this.leg, crowd: this.crowd }); s.reload[1] = s.reload[-1] = 1.5; w.emit('intruder', { ship: s }); } }
+      if (!w.live().length && !w.hauling && p.state === 'fight') {
         // Wait while there are planks close enough to scoop. A boss has no choice to follow, so she waits less.
-        const wait = !w.floats.some((f) => dist2d(f, p) < 90) ? 1.6 : this.next.some((s) => s.def.boss) ? 9 : 20;
+        const wait = !w.floats.some((f) => nigh(f) < 90) ? 1.6 : this.next.some((s) => s.def.boss) ? 9 : 20;
         this.calm = (this.calm || 0) + dt; if (this.calm > wait) { this.calm = 0; this.closeFight(); }
       } else this.calm = 0;
     }
     // Once she's going down there is no going back to the last choice.
-    if (p.state === 'sunk') this.profile.voyage = null;
-    if (p.state === 'sunk' && p.stateT > 3.6 && !this.done) this.finish('lost');
+    if (!up.length) this.profile.voyage = null;
+    if (!up.length && w.players.every((q) => q.stateT > 3.6) && !this.done) this.finish('lost');
   }
   keepInSight() {
     const p = this.world.player, far = SIGHT + 10;

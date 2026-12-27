@@ -23,6 +23,13 @@ export const PLAYER = {
   guns: 5, reload: 9, dmg: 1.25, hull: 10, sails: 12, gunHp: 10, lean: 0.34,
 };
 
+/** A duel is captain against captain, so ships take longer to sink. A wreck leaves planks for whoever is still afloat. */
+export const DUELLIST = { ...PLAYER, hull: 18, planks: 18, plank: 'own' };
+export const DUEL_PLANKS = 6;      // what each captain starts a round with: two patches
+export const LEASH = 105;          // how far from the middle of the group before the current turns a captain back
+/** One colour of sail for each captain, by seat. */
+export const SEATS = [{ sail: '#fab22e', flag: '#b5402f' }, { sail: '#57bdb0', flag: '#1f1e48' }, { sail: '#f2789c', flag: '#7a2f8f' }, { sail: '#b9a4f5', flag: '#e99f38' }];
+
 // planks: what a full claim pays on the first leg. mood: how the AI sails.
 export const RIVALS = {
   snipe: { name: 'Snipe', kind: 'snipe', len: 19, beam: 4.4, speed: 9.6, turn: 27 * DEG, guns: 3, reload: 8.5, dmg: 0.72, hull: 16, sails: 13, gunHp: 9, planks: 12, part: 'needle', plank: 'snipe', dist: 34, lean: 0.3, flee: 75, sizeUp: 'Fast and thin. Hit its sails before it gets away.' },

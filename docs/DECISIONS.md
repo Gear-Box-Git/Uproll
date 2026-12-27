@@ -13,3 +13,9 @@
 11. **After the boss:** the Long Way Round (every leg a new water), rematches, and a rising tide that makes everyone tougher.
 12. **The rival is always on the left of the picture.** Swapping shoulders as a ship passed ahead hid it behind our own sails at the worst moment.
 13. **One patch every six seconds while a rival is about,** so a full hold is not a second hull.
+14. **Friends connect directly, by code.** No server means no account, no bill and nothing to shut down. The price is that each friend sends one reply code back. A short room code would need a small server.
+15. **Every copy runs the whole fight, and the host only decides which orders happen on which step.** Ships, waves and shots can't disagree, and four players need very little bandwidth. Copies compare notes every two seconds, and one that has drifted is sent the whole game.
+16. **With friends, the swells are anchored between the captains.** Alone, your roll is perfectly steady. Together, everyone has to see the same sea, so it speeds up and slows down a little as you move apart.
+17. **In a battle the host's orders wait about as long as the slowest friend's,** so hosting is little advantage.
+18. **A loaded broadside pointing at you shows the same red mark as a rival about to fire.** People give no other warning.
+19. **Everyone keeps the whole hold after a voyage together,** and also if the line drops, so nobody loses by helping.

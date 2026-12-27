@@ -7,3 +7,6 @@ Choose More info, then Run anyway.
 
 F11 switches full screen. Everything else is explained in the game.
 Your ship is saved by itself, in %APPDATA%\Uproll.
+
+Playing with friends: everyone needs this same version. If Windows asks whether
+to allow Uproll through the firewall, choose Allow.

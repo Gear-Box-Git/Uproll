@@ -1,6 +1,7 @@
-// The window the game runs in. No network, no node access from the page.
-const { app, BrowserWindow, ipcMain, Menu, session } = require('electron'); const path = require('node:path');
-app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); app.commandLine.appendSwitch('force_high_performance_gpu'); app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+// The window the game runs in. No web access and no node access from the page. Games with
+// friends use a direct WebRTC line, which only opens from the Play with friends menu.
+const { app, BrowserWindow, clipboard, ipcMain, Menu, session } = require('electron'); const path = require('node:path');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); app.commandLine.appendSwitch('force_high_performance_gpu'); app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,WebRtcHideLocalIpsWithMdns');
 // Old or odd graphics cards: try them anyway, and draw in software if there is nothing else. The page is all ours, so this is safe.
 app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 let win;
@@ -17,4 +18,4 @@ if (first) app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, '..', 'build', 'index.html'));
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('window-all-closed', () => app.quit()); ipcMain.on('quit', () => app.quit()); ipcMain.on('full', (_, v) => win?.setFullScreen(!!v));
+app.on('window-all-closed', () => app.quit()); ipcMain.on('quit', () => app.quit()); ipcMain.handle('copy', async (_, t) => { await clipboard.writeText(String(t).slice(0, 2000)); }); ipcMain.handle('paste', async () => String(await clipboard.readText()).slice(0, 5000)); ipcMain.on('full', (_, v) => win?.setFullScreen(!!v));

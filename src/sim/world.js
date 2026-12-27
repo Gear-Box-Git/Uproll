@@ -2,7 +2,7 @@
 // so the balance tests in tools/ can sail hundreds of fights in seconds.
 import { clamp, lerp, damp, smooth, angDiff, dist2d, rng, forward, portDir, DEG } from './util.js';
 import { Sea } from './waves.js';
-import { PLAYER, RIVALS, CAPTAINS, BOSS, LEVEL, ROLL_MAX, SHOT, BIGSHOT, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
+import { PLAYER, DUELLIST, LEASH, RIVALS, CAPTAINS, BOSS, LEVEL, ROLL_MAX, SHOT, BIGSHOT, zoneOf, RANGE, ARC, BRACE_TIME, BRACE_REST, BRACE_TAKES, PERFECT, PATCH_COST, PATCH_REST, CLAIM_TIME } from './data.js';
 import { think } from './ai.js';
 
 let nextId = 1;
@@ -17,20 +17,33 @@ export function makeShip(def, x, z, heading, extra = {}) {
   };
 }
 
+/** What belongs to one captain rather than to the sea. A ship with a crew has a person at the wheel. */
+const newCrew = (seat) => ({ seat, fit: { bow: null, guns: null, keel: null }, hold: {}, parts: [], claim: null, charge: null, bell: 0, spin: 0, ran: 9, course: undefined, lookSide: 1 });
+
+/**
+ * `player` is the captain whose turn it is, and `fit`, `hold`, `claim` and the rest are that captain's.
+ * Alone, that is always you. With friends, step() works through the captains one at a time, then hands
+ * `player` back to `me`, the one this screen follows. `me` is the only thing that differs between
+ * two computers playing together, so the rules must never read it.
+ */
 export class World {
-  constructor(water = 'nursery', seed = 1) {
-    this.sea = new Sea(water); this.r = rng(seed); this.t = 0;
-    this.balls = []; this.floats = []; this.crates = []; this.ships = []; this.events = [];
-    this.player = makeShip(PLAYER, 0, 0, 0); this.player.speed = 6;
-    this.ships.push(this.player);
-    this.fit = { bow: null, guns: null, keel: null };
-    this.hold = {}; this.parts = []; this.claim = null; this.charge = null; this.bell = 0; this.spin = 0; this.ran = 9;
-    this.tutor = false; this.travel = 1; this.lookSide = 1; this.leg = 0; this.gentle = 1;
+  constructor(water = 'nursery', seed = 1, { captains = 1, duel = false } = {}) {
+    this.sea = new Sea(water); this.r = rng(seed); this.t = 0; this.nextId = 1; this.duel = duel;
+    this.balls = []; this.floats = []; this.crates = []; this.ships = []; this.events = []; this.players = [];
+    for (let i = 0; i < captains; i++) { const p = makeShip(duel ? DUELLIST : PLAYER, 0, 0, 0, { id: this.nextId++, crew: newCrew(i) }); p.speed = 6; this.players.push(p); this.ships.push(p); }
+    this.player = this.me = this.players[0]; this.mid = { x: 0, z: 0 };
+    this.tutor = false; this.travel = 1; this.leg = 0; this.gentle = 1;
   }
-  emit(type, data = {}) { this.events.push({ type, t: this.t, ...data }); }
+  /** Whatever any captain is hauling. */
+  get hauling() { return this.players.find((p) => p.crew.claim)?.crew.claim || null; }
+  /** Do something as one captain. */
+  as(ship, fn) { const was = this.player; this.player = ship; try { return fn(); } finally { this.player = was; } }
+  /** The captain nearest a ship, afloat if anyone is. Rivals sail against this one. */
+  nearest(s) { let best = null, bd = Infinity; for (const p of this.players) { const d = dist2d(s, p) + (p.state === 'fight' ? 0 : 1e6); if (d < bd) { bd = d; best = p; } } return best; }
+  emit(type, data = {}) { this.events.push({ type, t: this.t, by: this.player, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
 
-  spawn(kind, x, z, heading, { captain = false, leg = 0, tough = 1 } = {}) {
+  spawn(kind, x, z, heading, { captain = false, leg = 0, tough = 1, crowd = 1 } = {}) {
     const base = kind === 'nocturne' ? BOSS : RIVALS[kind];
     let def = { ...base };
     if (captain && !def.boss) {
@@ -40,29 +53,31 @@ export class World {
       if (kind === 'snipe') def.lean = 0.75;
     }
     const k = tough * (1 + 0.1 * leg);
-    def.hull *= k; def.sails *= k; def.gunHp *= k; def.dmg *= (1 + 0.14 * leg) * (1 + (tough - 1) * 0.7) * (this.sting || 1);
-    const s = makeShip(def, x, z, heading);
+    def.hull *= k * crowd; def.sails *= k * crowd; def.gunHp *= k * crowd; def.dmg *= (1 + 0.14 * leg) * (1 + (tough - 1) * 0.7) * (this.sting || 1) * (1 + (crowd - 1) * 0.2);
+    const s = makeShip(def, x, z, heading, { id: this.nextId++ });
     s.speed = def.speed * 0.8; s.captain = !!def.captain; s.tough = tough;
     s.reload[1] = s.reload[-1] = 3 + this.r() * 2;
     this.ships.push(s); this.emit('spawn', { ship: s });
     return s;
   }
-  rivals() { return this.ships.filter((s) => s !== this.player && s.state === 'fight'); }
-  live() { return this.ships.filter((s) => s !== this.player && (s.state === 'fight' || s.state === 'crippled')); }
+  /** Friends are no one's target. In a duel every other captain is. */
+  foe(s) { return s !== this.player && (!s.crew || this.duel); }
+  rivals() { return this.ships.filter((s) => s.state === 'fight' && this.foe(s)); }
+  live() { return this.ships.filter((s) => (s.state === 'fight' || s.state === 'crippled') && this.foe(s)); }
   holdTotal() { let n = 0; for (const k in this.hold) n += this.hold[k]; return n; }
 
   // ---- aiming -------------------------------------------------------------
-  levelOf(ship) { return ship === this.player && this.fit.keel === 'rocking' ? LEVEL * 0.72 : LEVEL; }
+  levelOf(ship) { return ship.crew?.fit.keel === 'rocking' ? LEVEL * 0.72 : LEVEL; }
   elevation(ship, side) { return side * ship.roll; }
   zone(ship, side) { return zoneOf(this.elevation(ship, side), this.levelOf(ship)); }
-  gunCount(ship) { return Math.min(ship.def.guns, Math.max(ship === this.player ? 2 : 0, Math.ceil((ship.def.guns * ship.guns) / ship.maxGuns - 0.001))); }
+  gunCount(ship) { return Math.min(ship.def.guns, Math.max(ship.crew ? 2 : 0, Math.ceil((ship.def.guns * ship.guns) / ship.maxGuns - 0.001))); }
   /** The ship a side's guns would hit now, or null. */
   target(ship, side, slack = 0) {
-    if (ship === this.player && !slack) { // straight out: the ship most of our guns are pointing at
+    if (ship.crew && !slack) { // straight out: the ship most of our guns are pointing at
       const n = new Map(); let top = null; for (const g of this.muzzles(ship, side)) { const c = this.cast(g, 0); if (c) n.set(c.ship, (n.get(c.ship) || 0) + 1); } for (const [s, k] of n) if (!top || k > n.get(top)) top = s; return top;
     }
     const beam = ship.heading + side * Math.PI / 2; let best = null, bd = 1e9;
-    const foes = ship === this.player ? this.live() : [this.player];
+    const foes = ship.crew ? this.live() : [this.player];
     for (const f of foes) {
       const d = dist2d(ship, f); if (d > RANGE + slack) continue;
       const a = Math.abs(angDiff(beam, Math.atan2(f.x - ship.x, f.z - ship.z)));
@@ -101,7 +116,7 @@ export class World {
    */
   aim(ship, side, single = false, lead = false) {
     const elev = this.elevation(ship, side), level = this.levelOf(ship), sy = 2.6 + elev * 2, guns = this.muzzles(ship, side, single);
-    if (ship === this.player) {
+    if (ship.crew) {
       const v = single ? BIGSHOT : SHOT, f = forward(ship.heading), reach = clamp(48 + elev * 190, 18, RANGE);
       return guns.map((g) => { const c = this.cast(g, lead ? v : 0), d = c ? c.d : reach, T = d / v, k = lead ? ship.speed * T : 0; return { sx: g.x, sz: g.z, sy, ex: g.x + g.dx * d + f.x * k, ez: g.z + g.dz * d + f.z * k, ey: c ? this.aimY(c.ship, elev, level) : 0, d, T, near: c ? c.near : d, tgt: c ? c.ship : null, arc: 1.2 + d * 0.03 }; });
     }
@@ -113,7 +128,7 @@ export class World {
     });
   }
   fire(ship, side, { power = 1, single = false } = {}) {
-    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship)), mine = ship === this.player, p = portDir(ship.heading), wild = ship.wild > 0 ? 9 : 0, shots = this.aim(ship, side, single, true), n = shots.length;
+    const elev = this.elevation(ship, side), zone = zoneOf(elev, this.levelOf(ship)), mine = !!ship.crew, p = portDir(ship.heading), wild = ship.wild > 0 ? 9 : 0, shots = this.aim(ship, side, single, true), n = shots.length;
     shots.forEach((s, i) => {
       let { ex, ez } = s; const acc = (mine ? 0.25 + s.d * 0.011 : 0.35 + s.d * 0.022) + wild;
       if (s.tgt) { ex += this.r.gauss() * acc; ez += this.r.gauss() * acc; }
@@ -139,9 +154,9 @@ export class World {
       const ey = b.lane ? 1.6 : b.ey ?? (b.tgt ? this.zoneY(b.tgt, b.zone) : 0);
       const y0 = this.sea.height(b.sx, b.sz) + b.sy, y1 = this.sea.height(b.ex, b.ez) + ey;
       b.y = lerp(y0, y1, u) + b.arc * 4 * u * (1 - u);
-      if (b.lane) { if (this.inside(this.player, b.x, b.z, 0.4) && this.player.state === 'fight') { b.tgt = this.player; this.land(b); continue; } }
+      if (b.lane) { const p = this.players.find((q) => q.state === 'fight' && this.inside(q, b.x, b.z, 0.4)); if (p) { b.tgt = p; this.land(b); continue; } }
       // A ship that sails into the path of one of our shots stops it.
-      if (!b.tgt && b.from === this.player && u > 0.1 && u < 1) { const s = this.live().find((q) => this.inside(q, b.x, b.z, 0.4)); if (s) { b.tgt = s; b.y = this.sea.height(b.x, b.z) + this.aimY(s, b.elev, this.levelOf(b.from)); this.land(b); continue; } }
+      if (!b.tgt && b.from.crew && u > 0.1 && u < 1) { const s = this.as(b.from, () => this.live()).find((q) => this.inside(q, b.x, b.z, 0.4)); if (s) { b.tgt = s; b.y = this.sea.height(b.x, b.z) + this.aimY(s, b.elev, this.levelOf(b.from)); this.land(b); continue; } }
       if (u >= 1) this.land(b);
     }
     this.balls = this.balls.filter((b) => !b.dead);
@@ -157,31 +172,31 @@ export class World {
     const hit = t && (t.state === 'fight' || t.state === 'crippled') && this.inside(t, b.x, b.z, b.big ? 2.2 : 1.1);
     if (!hit) { this.emit('splash', { ...at, big: b.big, from: b.from }); return; }
     // A bounced ball flies home and lands wherever it was aimed.
-    const mirror = (t === this.player && this.fit.keel === 'iron' && t.brace > 0 && t.braceAge <= PERFECT + 0.02) || (t !== this.player && t.shut > 0);
+    const mirror = t.crew ? t.crew.fit.keel === 'iron' && t.brace > 0 && t.braceAge <= PERFECT + 0.02 : t.shut > 0;
     if (mirror) { this.bounce(b, t); return; }
     this.damage(t, b.zone, b.dmg, { ...at, along: hit.a, across: hit.c, from: b.from, big: b.big });
-    if (b.from === this.player && this.fit.guns === 'comb' && b.zone === 'sails' && !b.chained) this.chain(b, t);
+    if (b.from.crew?.fit.guns === 'comb' && b.zone === 'sails' && !b.chained) this.chain(b, t);
   }
   chain(b, t) {
     const dir = Math.atan2(b.ex - b.sx, b.ez - b.sz); let best = null, bd = 60;
-    for (const s of this.live()) { if (s === t) continue; const d = dist2d(t, s); const a = Math.abs(angDiff(dir, Math.atan2(s.x - t.x, s.z - t.z))); if (d < bd && a < 32 * DEG) { best = s; bd = d; } }
+    for (const s of this.as(b.from, () => this.live())) { if (s === t) continue; const d = dist2d(t, s); const a = Math.abs(angDiff(dir, Math.atan2(s.x - t.x, s.z - t.z))); if (d < bd && a < 32 * DEG) { best = s; bd = d; } }
     if (!best) return;
     this.balls.push({ ...b, dead: false, chained: true, sx: b.x, sz: b.z, sy: 11, ey: undefined, ex: best.x + this.r.range(-4, 4), ez: best.z + this.r.range(-4, 4), t: 0, T: bd / 66 + 0.05, tgt: best, arc: 0.5 });
   }
   bounce(b, t) {
     this.emit('bounce', { x: b.x, y: b.y, z: b.z, ship: t });
     const home = b.from; if (!home) return;
-    this.balls.push({ ...b, dead: false, lane: false, sx: b.x, sz: b.z, sy: 2.5, ey: undefined, ex: home.x + this.r.range(-3, 3), ez: home.z + this.r.range(-3, 3), t: 0, T: dist2d(t, home) / 74 + 0.05, tgt: home, from: t, dmg: b.dmg * (t === this.player ? 1.5 : 0.7), zone: t === this.player ? 'guns' : b.zone, arc: 3 });
+    this.balls.push({ ...b, dead: false, lane: false, sx: b.x, sz: b.z, sy: 2.5, ey: undefined, ex: home.x + this.r.range(-3, 3), ez: home.z + this.r.range(-3, 3), t: 0, T: dist2d(t, home) / 74 + 0.05, tgt: home, from: t, dmg: b.dmg * (t.crew ? 1.5 : 0.7), zone: t.crew ? 'guns' : b.zone, arc: 3 });
   }
 
   damage(t, zone, dmg, info = {}) {
-    const mine = t === this.player;
+    const mine = !!t.crew, theirs = info.from?.crew; // mine: a captain's ship was hit. theirs: a captain fired it.
     if (mine) {
       dmg *= this.gentle;
       if (t.brace > 0) dmg *= BRACE_TAKES;
-      if (this.charge) this.charge.t = Math.max(0, this.charge.t - 0.3);
+      if (t.crew.charge) t.crew.charge.t = Math.max(0, t.crew.charge.t - 0.3);
       // A beaten crew's last shots can hurt, but they can't take the win away.
-      if (info.from && info.from !== t && zone === 'hull' && !this.live().length) dmg = Math.min(dmg, Math.max(0, t.hull - 0.5));
+      if (info.from && info.from !== t && zone === 'hull' && !this.as(t, () => this.live()).length) dmg = Math.min(dmg, Math.max(0, t.hull - 0.5));
     }
     let took = dmg;
     // With no guns left to break, a level shot carries on into the hull.
@@ -192,8 +207,8 @@ export class World {
       const was = t.guns; t.guns = Math.max(0, t.guns - dmg);
       if (was > 0 && t.guns <= 0) this.emit('gunsGone', { ship: t });
       if (t.def.boiler && t.stunRest <= 0) { t.boilerHeat = (t.boilerHeat || 0) + dmg; if (t.boilerHeat >= 1.9) { t.boilerHeat = 0; t.stun = 5; t.stunRest = 11; t.tell = null; this.emit('stun', { ship: t }); } }
-      if (!mine && info.from === this.player && this.fit.guns === 'dough') { if (t.gum <= 0) { t.gum = 5; t.reload[1] += 5; t.reload[-1] += 5; if (t.ai.toss !== undefined) t.ai.toss += 5; if (t.def.boss && !t.scale) t.rest = Math.max(0, t.rest ?? 5) + 5; if (!t.scale) t.tell = null; this.emit('gum', { ship: t }); } }
-      if (mine && info.from && info.from.def.captain && info.from.kind === 'bakery' && t.gum <= 0) { t.gum = 5; t.reload[1] += 2.5; t.reload[-1] += 2.5; this.emit('gum', { ship: t }); }
+      if (!mine && theirs?.fit.guns === 'dough') { if (t.gum <= 0) { t.gum = 5; t.reload[1] += 5; t.reload[-1] += 5; if (t.ai.toss !== undefined) t.ai.toss += 5; if (t.def.boss && !t.scale) t.rest = Math.max(0, t.rest ?? 5) + 5; if (!t.scale) t.tell = null; this.emit('gum', { ship: t }); } }
+      if (mine && (theirs?.fit.guns === 'dough' || (info.from?.def.captain && info.from.kind === 'bakery')) && t.gum <= 0) { t.gum = 5; t.reload[1] += 2.5; t.reload[-1] += 2.5; this.emit('gum', { ship: t }); }
     } else {
       const armour = t.def.armour && t.stun <= 0 ? t.def.armour : 1; took = dmg * armour;
       const before = Math.floor(t.hull); t.hull = Math.max(0, t.hull - took);
@@ -202,19 +217,19 @@ export class World {
     }
     if (!mine) t.hurtT = this.t;
     if (mine) t.lastHitT = this.t;
-    if (t.pin > 0 && !mine && info.from === this.player) { t.pin = Math.min(t.pin, 0.6); }
+    if (t.pin > 0 && theirs) { t.pin = Math.min(t.pin, 0.6); }
     this.emit('hit', { ship: t, zone, dmg: took, braced: mine && t.brace > 0, ...info });
     if (t.hull <= 0 && t.state !== 'sunk') this.sinkShip(t);
     else if (!mine && t.state === 'fight' && t.sails <= 0 && t.guns <= 0) { t.state = 'crippled'; t.stateT = 0; t.tell = null; t.reveal = 1; this.emit('crippled', { ship: t }); }
   }
 
-  prize(ship) { return ship.def.planks * (1 + 0.5 * this.leg); }
+  prize(ship) { return (ship.def.planks || 0) * (1 + 0.5 * this.leg); }
   sinkShip(t) {
     t.state = 'sunk'; t.stateT = 0; t.tell = null; this.emit('sunk', { ship: t });
-    if (this.claim && this.claim.ship === t) this.endClaim('sunk');
-    if (t === this.player) return;
+    for (const p of this.players) if (p.crew.claim?.ship === t) this.as(p, () => this.endClaim('sunk'));
+    if (t.crew && !this.duel) return;
     const left = 1 - (t.taken || 0);
-    let n = Math.round(this.prize(t) / 3 * left); if (this.fit.bow === 'ladle') n = Math.round(n * 1.6);
+    let n = Math.round(this.prize(t) / 3 * left); if (this.players.some((p) => p.crew.fit.bow === 'ladle')) n = Math.round(n * 1.6);
     const pieces = Math.min(9, n);
     for (let i = 0; i < pieces; i++) {
       const a = (i / pieces) * 6.28 + this.r(), d = this.r.range(3, 13);
@@ -228,7 +243,7 @@ export class World {
     if (!this.claim) {
       if (p.state !== 'fight' || p.sail > 0.6) return;
       for (const s of this.ships) {
-        if (s.state !== 'crippled' || (s.taken || 0) >= 1) continue;
+        if (s.state !== 'crippled' || (s.taken || 0) >= 1 || this.players.some((o) => o.crew.claim?.ship === s)) continue;
         const d = dist2d(p, s); const wide = (p.def.beam + s.def.beam) / 2;
         if (d < wide + (s.def.boss ? 26 : 17)) {
           const pd = portDir(s.heading); const side = Math.sign((p.x - s.x) * pd.x + (p.z - s.z) * pd.z) || 1;
@@ -305,16 +320,25 @@ export class World {
     this.emit('sail', { full });
   }
 
+  /** Everything one captain asked for this step. */
+  obey(p, o) {
+    this.as(p, () => {
+      p.steer = o.steer; this.lookSide = o.side;
+      if (o.full) this.setSail(true); if (o.half) this.setSail(false); if (o.brace) this.orderBrace();
+      if (o.fire) this.orderFire(o.side); if (o.fireUp && this.charge) this.releaseFire(); if (o.patch) this.patch();
+    });
+  }
+
   // ---- movement -----------------------------------------------------------
   /** How far our ship leans for each bit of turn. On a flat sea the helm is all the roll there is, so it does more. */
-  helmLean() { return this.player.def.lean * (this.fit.keel === 'rocking' ? 2.15 : 1) * (this.sea.maxAmp < 0.3 ? 1.6 : 1); }
+  helmLean(p = this.player) { return p.def.lean * (p.crew.fit.keel === 'rocking' ? 2.15 : 1) * (this.sea.maxAmp < 0.3 ? 1.6 : 1); }
   move(s, dt) {
-    const d = s.def, mine = s === this.player;
+    const d = s.def, mine = s.crew;
     let top, rate;
     const torn = s.maxSails ? s.sails / s.maxSails : 1;
     if (mine) {
       const u = (s.sail - 0.5) * 2; top = lerp(d.half, d.full, u) * lerp(0.5, 1, torn) * this.travel; rate = lerp(d.turnHalf, d.turnFull, u);
-      if (this.spin > 0 && s.sail < 0.6) { rate *= 2.7; top *= 0.5; }
+      if (mine.spin > 0 && s.sail < 0.6) { rate *= 2.7; top *= 0.5; }
       if (s.slow > 0) { top *= 0.4; s.slow -= dt; }
     } else { top = d.speed * lerp(0.28, 1, torn) * (s.ai.throttle ?? 1) * (s.ai.travel || 1); rate = d.turn * lerp(0.6, 1, torn); }
     if (s.stun > 0 || s.pin > 0 || s.state === 'crippled') { top = 0; rate *= 0.12; }
@@ -323,8 +347,8 @@ export class World {
     const bite = clamp(s.speed / 3.5, 0.25, 1);
     s.yaw = damp(s.yaw, s.steer * rate * bite, mine ? 3.2 : 1.8, dt);
     s.heading += s.yaw * dt;
-    if (!(this.claim && mine)) { const f = forward(s.heading); s.x += f.x * s.speed * dt; s.z += f.z * s.speed * dt; }
-    const lean = mine ? this.helmLean() : d.lean;
+    if (!mine?.claim) { const f = forward(s.heading); s.x += f.x * s.speed * dt; s.z += f.z * s.speed * dt; }
+    const lean = mine ? this.helmLean(s) : d.lean;
     s.leanNow = damp(s.leanNow, clamp(s.yaw * lean, -0.45, 0.45), 4, dt);
     s.waveRoll = this.sea.roll(s) * (mine && s.sail < 0.6 ? 0.82 : 1) * (d.boss ? 0.35 : s.kind === 'kettle' ? 0.8 : 1);
     s.roll = clamp(s.waveRoll + s.leanNow, -0.5, 0.5);
@@ -345,20 +369,22 @@ export class World {
       p.heading += clamp(angDiff(p.heading, out), -1, 1) * (1 - q) * 1.6 * dt;
       if ((s.bumpT || -9) < this.t - 3) {
         s.bumpT = this.t; const facing = Math.abs(angDiff(p.heading, Math.atan2(-dx, -dz)));
-        const ram = this.fit.bow === 'needle' && p.speed > 6.2 && facing < 0.95 && s.state === 'fight';
-        if (ram) { s.pin = 9; s.tell = null; this.emit('ram', { ship: s }); p.speed *= 0.3; }
-        else { this.emit('bump', { ship: s }); p.speed *= 0.6; if (s.state === 'fight') this.damage(p, 'hull', 0.35, { x: p.x, y: 2, z: p.z, along: 7, across: 1, soft: true }); }
+        const friend = s.crew && !this.duel, ram = this.fit.bow === 'needle' && p.speed > 6.2 && facing < 0.95 && s.state === 'fight' && !friend;
+        if (ram) { s.pin = s.crew ? 3.5 : 9; s.tell = null; this.emit('ram', { ship: s }); p.speed *= 0.3; }
+        else { this.emit('bump', { ship: s }); p.speed *= 0.6; if (s.state === 'fight' && !friend) this.damage(p, 'hull', 0.35, { x: p.x, y: 2, z: p.z, along: 7, across: 1, soft: true }); }
       }
     }
-    const rv = this.rivals();
+  }
+  spread(dt) {
+    const rv = this.ships.filter((s) => !s.crew && s.state === 'fight');
     for (let i = 0; i < rv.length; i++) for (let j = i + 1; j < rv.length; j++) {
       const a = rv[i], b = rv[j], d = dist2d(a, b) || 1, m = (a.def.len + b.def.len) / 2 * 0.75;
       if (d < m) { const k = (m - d) / d * 0.5 * Math.min(1, dt * 2); a.x += (a.x - b.x) * k; a.z += (a.z - b.z) * k; b.x -= (a.x - b.x) * k; b.z -= (a.z - b.z) * k; }
     }
   }
   stepFloats(dt) {
-    const p = this.player; const scoop = this.fit.bow === 'ladle' ? (p.sail > 0.6 ? 28 : 19) : 15; // wider than a full-sail turn, or you circle the wreck for ever
     for (const f of this.floats) {
+      const p = this.player = this.nearest(f), scoop = this.fit.bow === 'ladle' ? (p.sail > 0.6 ? 28 : 19) : 15; // wider than a full-sail turn, or you circle the wreck for ever
       f.t += dt; const d = dist2d(p, f);
       if (f.t > 1.2 && d < scoop && p.state === 'fight') { f.pull = (f.pull || 0) + dt; const u = Math.min(1, f.pull * 1.6); f.x = damp(f.x, p.x, 2 + u * 7, dt); f.z = damp(f.z, p.z, 2 + u * 7, dt); if (d < 4.2 || f.pull > 1.2) { f.dead = true; this.addPlanks(f.kind, f.n); this.emit('scoop', { n: f.n, kind: f.kind, x: f.x, z: f.z }); } }
       else { f.pull = 0; f.x = damp(f.x, f.tx, 1.4, dt); f.z = damp(f.z, f.tz, 1.4, dt); }
@@ -368,24 +394,18 @@ export class World {
     for (const c of this.crates) {
       c.t += dt; const u = Math.min(1, c.t / 1.1); c.px = lerp(c.sx, c.x, u); c.pz = lerp(c.sz, c.z, u); c.py = u < 1 ? 14 * u * (1 - u) + 2 * (1 - u) : 0;
       if (u >= 1 && !c.wet) { c.wet = true; this.emit('splash', { x: c.x, y: 0, z: c.z }); }
-      if (c.wet && p.state === 'fight' && this.inside(p, c.x, c.z, 1.4)) { c.dead = true; p.slow = 1.6; p.speed *= 0.45; this.damage(p, 'hull', 0.18, { x: c.x, y: 1, z: c.z, along: 7, across: 1, soft: true }); this.emit('crate', { x: c.x, z: c.z }); }
+      if (c.wet) for (const p of this.players) if (!c.dead && p.state === 'fight' && this.inside(p, c.x, c.z, 1.4)) { this.player = p; c.dead = true; p.slow = 1.6; p.speed *= 0.45; this.damage(p, 'hull', 0.18, { x: c.x, y: 1, z: c.z, along: 7, across: 1, soft: true }); this.emit('crate', { x: c.x, z: c.z }); }
       if (c.t > 40) c.dead = true;
     }
     this.crates = this.crates.filter((c) => !c.dead);
   }
 
   step(dt) {
-    this.t += dt; const p = this.player;
-    this.sea.step(dt, p); this.course = (this.course ?? p.heading) + angDiff(this.course ?? p.heading, p.heading) * Math.min(1, dt * 0.3);
-    for (const k of [1, -1]) if (p.reload[k] > 0) { p.reload[k] -= dt; if (p.reload[k] <= 0) { p.reload[k] = 0; this.emit('loaded', { side: k }); } }
-    p.braceAge += dt; if (p.brace > 0) { p.brace -= dt; if (p.brace <= 0) { p.brace = 0; p.braceRest = BRACE_REST; } } else if (p.braceRest > 0) p.braceRest = Math.max(0, p.braceRest - dt);
-    if (p.gum > 0) p.gum -= dt; if (this.bell > 0) this.bell = Math.max(0, this.bell - dt); if (this.spin > 0) this.spin -= dt; if (p.sail > 0.6) this.ran += dt;
-    if (this.charge) this.charge.t += dt;
-    // Sails and guns mend themselves, slowly. Holes only mend with planks.
-    const quiet = !this.rivals().some((s) => !s.ai.hold) && !this.claim, mend = quiet ? 0.5 : 0.07;
-    if (p.state === 'fight') { p.sails = Math.min(p.maxSails, p.sails + mend * dt); p.guns = Math.min(p.maxGuns, p.guns + mend * (quiet ? 1 : 2.4) * dt); }
+    this.t += dt; const many = this.players.length > 1;
+    this.sea.step(dt, many ? this.mid : this.players[0]); if (many) for (const p of this.players) { p.wasX = p.x; p.wasZ = p.z; }
+    for (const p of this.players) { this.player = p; this.tend(p, dt); }
     for (const s of this.ships) {
-      s.stateT += dt; s.age += dt;
+      s.stateT += dt; s.age += dt; const p = this.player = s.crew ? s : this.nearest(s);
       if (s !== p) {
         if (s.stun > 0) s.stun -= dt; if (s.stunRest > 0) s.stunRest -= dt; if (s.pin > 0) s.pin -= dt; if (s.gum > 0) s.gum -= dt; if (s.wild > 0) s.wild -= dt;
         if (s.boilerHeat > 0) s.boilerHeat = Math.max(0, s.boilerHeat - dt * 0.4);
@@ -396,10 +416,34 @@ export class World {
         if (s.state === 'sunk') { s.sink = Math.min(1, s.stateT / 5); if (s.stateT > 6.5) s.state = 'gone'; }
         if (s.state === 'claimed') { const d = dist2d(s, p) || 1; if (d < 55) { const k = Math.min(1, s.stateT) * 7 * dt / d; s.x += (s.x - p.x) * k; s.z += (s.z - p.z) * k; } }
         if (s.state === 'claimed' && s.stateT > 3) { s.speed = damp(s.speed, 2.5, 0.5, dt); if (s.stateT > 30 || dist2d(s, p) > 170) s.state = 'gone'; }
-      } else if (s.state === 'sunk') s.sink = Math.min(1, s.stateT / 5);
+      } else if (s.state === 'sunk') { s.sink = Math.min(1, s.stateT / 5); if (many && s.stateT > 6.5) s.state = 'gone'; }
       if (s.state !== 'gone') this.move(s, dt);
     }
-    this.collide(dt); this.stepBalls(dt); this.stepClaim(dt); this.stepFloats(dt);
-    if (this.ships.some((s) => s.state === 'gone')) this.ships = this.ships.filter((s) => s.state !== 'gone' || s === p);
+    for (const p of this.players) { this.player = p; this.collide(dt); } this.spread(dt); if (many) this.gather(dt);
+    this.stepBalls(dt); for (const p of this.players) { this.player = p; this.stepClaim(dt); } this.stepFloats(dt); this.player = this.me;
+    if (this.ships.some((s) => s.state === 'gone')) this.ships = this.ships.filter((s) => s.state !== 'gone' || s.crew);
+  }
+  /** A captain's own clocks: loading, bracing, mending. */
+  tend(p, dt) {
+    this.course = (this.course ?? p.heading) + angDiff(this.course ?? p.heading, p.heading) * Math.min(1, dt * 0.3);
+    for (const k of [1, -1]) if (p.reload[k] > 0) { p.reload[k] -= dt; if (p.reload[k] <= 0) { p.reload[k] = 0; this.emit('loaded', { side: k }); } }
+    p.braceAge += dt; if (p.brace > 0) { p.brace -= dt; if (p.brace <= 0) { p.brace = 0; p.braceRest = BRACE_REST; } } else if (p.braceRest > 0) p.braceRest = Math.max(0, p.braceRest - dt);
+    if (p.gum > 0) p.gum -= dt; if (p.pin > 0) p.pin -= dt; if (p.wild > 0) p.wild -= dt; if (this.bell > 0) this.bell = Math.max(0, this.bell - dt); if (this.spin > 0) this.spin -= dt; if (p.sail > 0.6) this.ran += dt;
+    if (this.charge) this.charge.t += dt;
+    // Sails and guns mend themselves, slowly. Holes only mend with planks.
+    const quiet = !this.rivals().some((s) => !s.ai.hold) && !this.claim, mend = quiet ? 0.5 : 0.07;
+    if (p.state === 'fight') { p.sails = Math.min(p.maxSails, p.sails + mend * dt); p.guns = Math.min(p.maxGuns, p.guns + mend * (quiet ? 1 : 2.4) * dt); }
+  }
+  /**
+   * With several captains the swells are anchored to the point between them, so everyone sees the same
+   * sea and nobody's roll is steadier than anyone else's. It moves with them, and never jumps when one sinks.
+   * A current brings back anyone who strays.
+   */
+  gather(dt) {
+    const up = this.players.filter((p) => p.state === 'fight'); if (!up.length) return;
+    for (const p of up) { this.mid.x += (p.x - p.wasX) / up.length; this.mid.z += (p.z - p.wasZ) / up.length; }
+    const cx = up.reduce((n, p) => n + p.x, 0) / up.length, cz = up.reduce((n, p) => n + p.z, 0) / up.length;
+    for (const p of up) { const dx = cx - p.x, dz = cz - p.z, d = Math.hypot(dx, dz); if (d < LEASH || p.crew.claim) continue; const k = Math.min(9, (d - LEASH) * 0.3) * dt / d; p.x += dx * k; p.z += dz * k; }
   }
 }
+for (const k of ['fit', 'hold', 'parts', 'claim', 'charge', 'bell', 'spin', 'ran', 'course', 'lookSide']) Object.defineProperty(World.prototype, k, { get() { return this.player.crew[k]; }, set(v) { this.player.crew[k] = v; } });

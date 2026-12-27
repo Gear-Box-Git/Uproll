@@ -69,4 +69,15 @@ export function build(p, key) {
 }
 export function fitPart(p, slot, key) { if (key && (!p.built.includes(key) || PARTS[key].slot !== slot)) return false; p.fit[slot] = key; return true; }
 export function thicken(p) { const c = HULL_COSTS[p.hullLvl]; if (c === undefined || !spend(p, c)) return false; p.hullLvl++; return true; }
+// ---- what a voyage with friends brings to your own career. Your own voyage, if one is under way, is left alone.
+/** A captain is beaten. The next water opens only if you had already earned this one. */
+export function bankCaptain(p, kind, water) {
+  p.beaten[kind] = (p.beaten[kind] || 0) + 1; const at = WATER_ORDER.indexOf(water); if (at < 0 || at > 3 || at + 1 !== p.unlocked) return null;
+  p.unlocked = at + 2; return WATER_ORDER[at + 1];
+}
+/** Everyone brings home the whole hold. Planks aren't shared out, so nobody loses by helping. */
+export function bankHome(p, { hold, parts, planks: n }) {
+  for (const k of KINDS) if (hold[k]) p.stock[k] = (p.stock[k] || 0) + hold[k]; p.stats.planks += n; p.stats.voyages++;
+  const fresh = [...new Set(parts)].filter((k) => PARTS[k] && !p.won.includes(k)); p.won.push(...fresh); return fresh;
+}
 export const waters = (p) => WATER_ORDER.slice(0, p.unlocked).concat(p.boss ? ['open'] : []);

@@ -14,7 +14,7 @@ export class Menus {
     m.querySelectorAll('button').forEach((b) => { b.tabIndex = -1; b.addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 0 && this.sel !== b) this.focus(this.btns().indexOf(b)); }); b.addEventListener('click', () => { this.g.audio.start(); if (this.waiting || b.disabled || this.g.busy) return; this.focus(this.btns().indexOf(b), true); this.press(b); }); });
     const sc = m.querySelector('.scroll'); if (sc && scroll && cls === this.cls) sc.scrollTop = scroll; this.cls = cls; const want = typeof focus === 'string' ? this.btns().findIndex((b) => b.dataset.a === focus) : focus; this.focus(Math.max(0, want), true); return m;
   }
-  close() { this.cur?.remove(); this.cur = this.sel = null; }
+  close() { this.cur?.remove(); this.cur = this.sel = null; this.page = null; }
   get waiting() { return this.age < this.guard || this.g.busy; }
   press(b) { if (b && !b.disabled && !this.waiting) this.wire?.(b.dataset.a, b); }
   btns() { return this.cur ? [...this.cur.querySelectorAll('button:not([disabled])')] : []; }
@@ -37,8 +37,8 @@ export class Menus {
   }
 
   title() {
-    const g = this.g, p = g.profile, has = g.hasSave; this.open('title', `<div><h1>Uproll</h1><p>The sea aims your guns.</p></div><div class="col">${has ? `<button data-a="go" class="pri">${p.voyage ? 'Back to your voyage' : 'Continue'}</button>` : ''}<button data-a="new" class="${has ? '' : 'pri'}">New captain</button><button data-a="how">How to play</button><button data-a="set">Settings</button>${window.uproll?.quit ? '<button data-a="quit">Quit</button>' : ''}</div><div class="ver">Version ${g.version}</div>`, (a) => {
-      if (a === 'go') { g.audio.play('ok'); g.continue(); } if (a === 'new') { if (has) this.confirm('Start again?', 'This sinks your saved captain, ship and planks for good.', 'Start again', () => g.newGame(), () => this.title()); else { g.audio.play('ok'); g.newGame(); } } if (a === 'how') this.how(() => this.title()); if (a === 'set') this.settings(() => this.title()); if (a === 'quit') window.uproll.quit();
+    const g = this.g, p = g.profile, has = g.hasSave; this.open('title', `<div><h1>Uproll</h1><p>The sea aims your guns.</p></div><div class="col">${has ? `<button data-a="go" class="pri">${p.voyage ? 'Back to your voyage' : 'Continue'}</button>` : ''}<button data-a="new" class="${has ? '' : 'pri'}">New captain</button><button data-a="friends">Play with friends</button><button data-a="how">How to play</button><button data-a="set">Settings</button>${window.uproll?.quit ? '<button data-a="quit">Quit</button>' : ''}</div><div class="ver">Version ${g.version}</div>`, (a) => {
+      if (a === 'go') { g.audio.play('ok'); g.continue(); } if (a === 'new') { if (has) this.confirm('Start again?', 'This sinks your saved captain, ship and planks for good.', 'Start again', () => g.newGame(), () => this.title()); else { g.audio.play('ok'); g.newGame(); } } if (a === 'friends') { g.audio.play('ok'); g.friends.open(); } if (a === 'how') this.how(() => this.title()); if (a === 'set') this.settings(() => this.title()); if (a === 'quit') window.uproll.quit();
     });
   }
   confirm(h, text, yes, fn, back) { this.open('', `<div class="panel"><h2>${h}</h2><p>${text}</p><div class="row"><button data-a="n" class="pri">Go back</button><button data-a="y">${yes}</button></div></div>`, (a) => { if (a === 'y') { this.g.audio.play('ok'); fn(); } else { this.g.audio.play('back'); back(); } }, { back }); }
