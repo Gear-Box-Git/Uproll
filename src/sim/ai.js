@@ -1,6 +1,7 @@
 // How each rival sails and when it fires. Every volley has a one-second tell.
 import { angDiff, dist2d, clamp, forward, portDir, DEG } from './util.js';
 import { zoneOf, RANGE } from './data.js';
+import { skirt } from './land.js';
 
 export const TELL = 1.0;
 
@@ -151,7 +152,7 @@ function note(w, s, side, key) {
 export function think(w, s, dt) {
   if (w.player.state !== 'fight') { s.steer = 0.2; s.tell = null; return; }
   if (s.ai.hold) { // out on the horizon, waiting to be chosen
-    circle(w, s, 150); s.ai.throttle = 0.45; return;
+    circle(w, s, 150); s.ai.throttle = 0.45; if (w.shore) skirt(w.shore, s, w.t); return;
   }
-  s.ai.throttle = 1; minds[s.kind](w, s, dt); shy(w, s);
+  s.ai.throttle = 1; minds[s.kind](w, s, dt); shy(w, s); if (w.shore) skirt(w.shore, s, w.t);
 }

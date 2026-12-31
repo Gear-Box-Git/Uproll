@@ -4,6 +4,7 @@ import { World } from './world.js';
 import { WATERINFO, WATER_ORDER, legBonus } from './data.js';
 import { maxHull, mendHome } from './profile.js';
 import { angDiff, dist2d, forward, clamp } from './util.js';
+import { ground } from './land.js';
 
 const HOME_AT = 50, ENGAGE_AT = 88, SIGHT = 205;
 
@@ -64,7 +65,7 @@ export class Voyage {
   step(dt) {
     const w = this.world, p = w.player; this.t += dt;
     this.light.rise = Math.min(1, this.light.rise + dt / 2.5);
-    w.step(dt); w.player = p; const up = w.players.filter((q) => q.state === 'fight'), nigh = (s) => dist2d(s, w.nearest(s)); // with friends, p is the flagship
+    w.shore = this.light; w.step(dt); w.player = p; const up = w.players.filter((q) => q.state === 'fight'), nigh = (s) => dist2d(s, w.nearest(s)); // with friends, p is the flagship
     const lx = this.light.x - p.x, lz = this.light.z - p.z, ld = Math.hypot(lx, lz) || 1;
     if (this.phase === 'out' || this.phase === 'fight') {
       const k = ld > SIGHT ? SIGHT / ld : 1; this.light.x = p.x + lx * k; this.light.z = p.z + lz * k;
@@ -104,6 +105,8 @@ export class Voyage {
         this.calm = (this.calm || 0) + dt; if (this.calm > wait) { this.calm = 0; this.closeFight(); }
       } else this.calm = 0;
     }
+    // Last, once the island and every ship have moved. The leader never gets this close: the harbour takes them in first.
+    for (const s of w.ships) if (s !== p && s.state !== 'gone') ground(this.light, s, dt);
     // Once she's going down there is no going back to the last choice.
     if (!up.length) this.profile.voyage = null;
     if (!up.length && w.players.every((q) => q.stateT > 3.6) && !this.done) this.finish('lost');

@@ -43,6 +43,10 @@
 - Tested with pretend lines (90 ms each way, 30% of packets lost, four players at different frame rates), with real copies of the game joined through the menus, and between two simulated home routers, including a reply pasted more than three minutes late.
 - Robots: a battle round lasts about 50 seconds. Two or four robots get home from most voyages, except Largo's Deep, where about half do.
 
+## 10. A solid home island
+- Player feedback: rivals sailed straight through home. In 160 robot fights held beside the island they spent 495 seconds inside it. Now none do: they steer round it, and the shore stops anything that drifts in.
+- `node tools/ashore.mjs` counts it, and `node tools/shore-shot.mjs snipe` takes pictures.
+
 ## Known shortfalls
 - Games with friends have not been played by people, or between two real homes. Some networks (many phones, some offices and schools) block direct games, and there is no relay to fall back on.
 - A friend who loses the line can't rejoin a fight that is under way. They can join the next one.

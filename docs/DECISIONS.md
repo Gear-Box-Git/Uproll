@@ -19,3 +19,4 @@
 17. **In a battle the host's orders wait about as long as the slowest friend's,** so hosting is little advantage.
 18. **A loaded broadside pointing at you shows the same red mark as a rival about to fire.** People give no other warning.
 19. **Everyone keeps the whole hold after a voyage together,** and also if the line drops, so nobody loses by helping.
+20. **Rivals sail round the home island, and it is solid.** They look ahead by about a turning circle and follow the shore. If something still puts a hull on the beach, `src/sim/land.js` moves it off. The leader's own ship needs no wall, because the harbour takes it in, or the island keeps its distance, before it touches.
