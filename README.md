@@ -49,4 +49,9 @@ It works on one home network or over the internet. The game goes straight betwee
 - `node tools/levels.mjs` measures the sound (build with `--dev` first), `node tools/drums.mjs` checks the drums against the roll.
 - `node tools/build.mjs --dev`, then `node tools/friends.mjs battle 3` or `node tools/friends.mjs fleet 2 85 nursery --end`: several copies of the real game join by code and play. `node tools/crews.mjs` tunes those fights with robots, and `node tools/crews.mjs campaign` sails the whole campaign with one to four.
 
+## Build and release
+GitHub Actions builds the Windows game (`.github/workflows/windows.yml`). Nothing needs building on your own PC.
+- Every pull request and every change to `main` is tested, packaged, then opened and closed on Windows. The finished `Uproll-Windows.zip` and single-file `Uproll.exe` are at the bottom of the run's page for 90 days.
+- To publish, raise the version in `package.json` and `src/main.js`, merge, then open Actions > Windows build > Run workflow, tick **Publish a release** and run it on `main`. A version that is already out is never replaced.
+
 See `docs/PROGRESS.md`, `docs/DECISIONS.md` and `docs/SOUND.md`.
