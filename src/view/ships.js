@@ -195,7 +195,7 @@ export function buildPlayer(profile) {
   const rl = (u, sd) => s.side(sd, u, 0.99).toArray(); for (const sd of [1, -1]) { for (const u of [0.34, 0.41, 0.48]) s.rope(k, rl(u, sd), [0, 10.4, -1.7]); for (const u of [0.62, 0.7]) s.rope(k, rl(u, sd), [0, 10, 4.3]); }
   s.rope(k, [0, s.form(1, 1)[1] + 1.4, s.form(1, 1)[2] + 2.4], [0, 13.6, 4.4]);
   s.put(k); s.rigged();
-  const T = C.saffron, m1 = s.addMast(-1.7, 15.8, { yard: [[8, 8.4], [14, 6]], nest: [8.8, C.cream], flag: C.red, flagLen: 2.8, r: 0.36, falls: false }), m2 = s.addMast(4.3, 14.2, { yard: [[7.6, 7.8], [12.9, 5.6]], nest: [8.4, C.cream], r: 0.34, falls: false });
+  const T = s.cloth = profile.sail || C.saffron, m1 = s.addMast(-1.7, 15.8, { yard: [[8, 8.4], [14, 6]], nest: [8.8, C.cream], flag: profile.flag || C.red, flagLen: 2.8, r: 0.36, falls: false }), m2 = s.addMast(4.3, 14.2, { yard: [[7.6, 7.8], [12.9, 5.6]], nest: [8.4, C.cream], r: 0.34, falls: false });
   s.hang(m1, squareSail(5.6, 7.4, 4.9, 1.9, T, [], 3), 0, 13.9, 0.45); s.hang(m2, squareSail(5.2, 6.8, 4.5, 1.8, T, [], 5), 0, 12.8, 0.42);
   s.hang(m1, squareSail(8, 9.2, 5.6, 2.3, T, [], 7), 0, 7.9, 0.45); s.hang(m2, squareSail(7.4, 8.6, 5.4, 2.2, T, [], 9), 0, 7.5, 0.42);
   s.topsails = s.sails.slice(0, 2); s.setFurl = (full) => { s.wantFurl = full ? 1 : 0.25; };
@@ -228,7 +228,7 @@ function showMends(s, mends = { hull: [], sails: 0 }) {
     });
     k.tris(T); s.boards = k.mesh(); s.body.add(s.boards); s.fadeIn?.(s.boards);
   }
-  s.sails.forEach((m, i) => { const mine = CLOTHS.slice(0, mends.sails).filter((c) => c[0] === i); m.userData.dye((x, y) => { let c = C.saffron; for (const q of mine) if (x > q[1] && x < q[2] && y > q[3] && y < q[4]) c = q[5]; return c; }); });
+  s.sails.forEach((m, i) => { const mine = CLOTHS.slice(0, mends.sails).filter((c) => c[0] === i); m.userData.dye((x, y) => { let c = s.cloth; for (const q of mine) if (x > q[1] && x < q[2] && y > q[3] && y < q[4]) c = q[5]; return c; }); });
 }
 const colourFrom = (list) => (row, i, side) => { const k = list[(i * 7 + row) % list.length] || 'own', a = PLANKS[k] || PLANKS.own; if (a === PLANKS.own) return a[row % a.length]; return a[(i * 5 + row * 3 + (side > 0 ? 0 : 2)) % a.length]; };
 const cycle = (arr) => (row, i) => arr[(i * 5 + row * 3) % arr.length];

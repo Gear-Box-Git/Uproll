@@ -24,13 +24,14 @@ export class Stage {
   setQuality() { const q = this.opts.quality; const s = q === 'low' ? 1024 : q === 'medium' ? 2048 : 4096; const sh = this.sky.sun.shadow; if (sh.mapSize.x !== s) { sh.mapSize.set(s, s); sh.map?.dispose(); sh.map = null; } }
   resize(w, h, dpr) { this.r.setPixelRatio(dpr); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.fov = this.cam.fov = w / h < 1.4 ? 60 : 52; this.cam.updateProjectionMatrix(); }
 
-  setWorld(world, profile) {
+  /** crew: with friends, how each captain's ship looks. */
+  setWorld(world, profile, crew = null) {
     for (const v of this.views.values()) v.dispose(); for (const w of this.wakes.values()) w.dispose(); this.views.clear(); this.wakes.clear(); this.fx.clear(); this.aim.hide();
-    this.world = world; this.profile = profile; this.look.yaw = world.player.heading; this.snap = true; this.mood = null; this.isles.forEach((i) => { i.new = true; }); this.ropeT = 0; this.bell = 0; this.murk = 0;
+    this.world = world; this.profile = profile; this.crew = crew; this.look.yaw = world.player.heading; this.snap = true; this.mood = null; this.isles.forEach((i) => { i.new = true; }); this.bell = 0; this.murk = 0;
   }
   view(s) {
     let v = this.views.get(s.id); if (v) return v;
-    v = s === this.world.player ? buildPlayer(this.profile) : buildRival(s.kind, s.captain); this.scene.add(v.root); this.views.set(s.id, v); this.wakes.set(s.id, new Wake(this.scene, s.def.boss ? 2 : 1)); return v;
+    v = s.crew ? buildPlayer(this.crew ? this.crew[s.crew.seat] : this.profile) : buildRival(s.kind, s.captain); this.scene.add(v.root); this.views.set(s.id, v); this.wakes.set(s.id, new Wake(this.scene, s.def.boss ? 2 : 1)); return v;
   }
   setMood(water, t) { const L3 = WATER_LOOK[water]; t = clamp(t, 0, 1); const [a, b] = t < 0.5 ? [L3[0], L3[1]] : [L3[1], L3[2]]; const key = `${water}:${t.toFixed(3)}`; if (key === this.mood) return; this.mood = key; this.sky.apply(blendLook(a, b, t < 0.5 ? t * 2 : t * 2 - 1), this.sea); }
   get calm() { return this.opts.calm ? 0.3 : 1; }
@@ -49,7 +50,7 @@ export class Stage {
     } else if (e.type === 'note') { if (!v) return; const m = v.muzzle(e.side, e.key), out = portDir(e.ship.heading), dir = { x: out.x * e.side, z: out.z * e.side }; v.play(e.side, e.key); fx.flash(m, dir, 2); fx.smoke(m, dir, 5, 1.25, '#dfe0ff'); }
     else if (e.type === 'splash') { fx.splash({ x: e.x, y: w.sea.height(e.x, e.z) * this.calm, z: e.z }, e.big ? 1.7 : 1.05); }
     else if (e.type === 'hit') {
-      const mine = e.ship === p; const k = e.ship.def.plank || 'own'; const cl = e.zone === 'sails' ? (mine ? [C.saffron, '#c98f22', C.brown] : { snipe: [C.purpleL, C.purple, C.mast], kettle: [C.kettle, C.navy, C.kettleD], comb: [C.pink, C.mint, '#fff'], hush: [C.fogL, C.fog, C.fogD], bakery: [C.cream, C.redL, C.brown], nocturne: [C.wine, C.gold, '#7f1f30'] }[e.ship.kind]) : e.zone === 'guns' ? [C.navy, C.navyL, PLANKS[k][0]] : PLANKS[k];
+      const mine = e.ship === p; const k = e.ship.def.plank || 'own'; const cl = e.zone === 'sails' ? (e.ship.crew ? [this.crew?.[e.ship.crew.seat].sail || C.saffron, '#c98f22', C.brown] : { snipe: [C.purpleL, C.purple, C.mast], kettle: [C.kettle, C.navy, C.kettleD], comb: [C.pink, C.mint, '#fff'], hush: [C.fogL, C.fog, C.fogD], bakery: [C.cream, C.redL, C.brown], nocturne: [C.wine, C.gold, '#7f1f30'] }[e.ship.kind]) : e.zone === 'guns' ? [C.navy, C.navyL, PLANKS[k][0]] : PLANKS[k];
       if (e.soft) { fx.spray({ x: e.x, y: 1.6, z: e.z }, { x: 0, z: 0 }, 8); } else { fx.hit({ x: e.x, y: e.y, z: e.z }, e.zone, cl, e.big ? 2 : mine ? 1.1 : 1.15); if (e.zone === 'hull') fx.splash({ x: e.x, y: w.sea.height(e.x, e.z) * this.calm - 0.4, z: e.z }, 0.7); }
       if (v && e.from) { const pd = portDir(e.ship.heading), sd = Math.sign((e.from.x - e.ship.x) * pd.x + (e.from.z - e.ship.z) * pd.z) || 1; v.swingV = clamp((v.swingV || 0) + sd * (e.zone === 'sails' ? 0.2 : 0.12) * (e.braced ? 0.4 : 1) * (e.ship.def.boss ? 0.2 : 1), -0.9, 0.9); }
       if (mine) this.shake = Math.max(this.shake, e.soft ? 0.3 : e.braced ? 0.3 : 0.75);
@@ -64,7 +65,7 @@ export class Stage {
     else if (e.type === 'bump' || e.type === 'crate') { this.shake = Math.max(this.shake, 0.55); if (e.type === 'crate') fx.hit({ x: e.x, y: 1.5, z: e.z }, 'hull', [C.brown, C.sand], 1); }
     else if (e.type === 'bell') this.bell = 0.01;
     else if (e.type === 'murk') this.murk = 4.5;
-    else if (e.type === 'patch') { this.views.get(p.id)?.cheer(); }
+    else if (e.type === 'patch' || e.type === 'rescued') { this.views.get(e.ship.id)?.cheer(); }
     else if (e.type === 'movement') { this.shake = 1; }
   }
 
@@ -87,7 +88,7 @@ export class Stage {
     fx.begin();
     for (const f of w.floats) { const y = sea.height(f.x, f.z) * calm, k = Math.min(1, f.t * 3) * (f.life - f.t < 6 ? 0.5 + 0.5 * Math.sin(f.t * 12) : 1), a = f.spin + f.t * 0.3, c = PLANKS[f.kind]; const n = Math.min(3, Math.ceil(f.n / 2) + 1); for (let i = 0; i < n; i++) fx.place(f.x + Math.sin(a + i * 2) * 0.7, y + 0.3 + i * 0.22, f.z + Math.cos(a + i * 2) * 0.7, 0.75 * k, 0.24 * k, 3.4 * k, c[i % c.length], Math.sin(f.t * 1.7 + i) * 0.1, a + i * 0.9, Math.cos(f.t * 1.3) * 0.12); fx.place(f.x, y + 0.42 + n * 0.2, f.z, 0.98 * k, 0.3 * k, 0.4 * k, '#d5503a', 0, a, 0); }
     for (const c of w.crates) { if (c.t < 0) continue; const x = c.wet ? c.x : c.px, z = c.wet ? c.z : c.pz, y = sea.height(x, z) * calm + (c.wet ? 0.5 + Math.sin(c.t * 2) * 0.15 : c.py + 2), k = c.t > 37 ? (40 - c.t) / 3 : 1, a = c.spin + c.t * (c.wet ? 0.3 : 5); fx.place(x, y, z, 2.5 * k, 2.4 * k, 2.5 * k, '#9a5b36', 0.12, a, 0.1); fx.place(x, y + 0.5 * k, z, 2.62 * k, 0.34 * k, 2.62 * k, C.sand, 0.12, a, 0.1); fx.place(x, y - 0.6 * k, z, 2.62 * k, 0.34 * k, 2.62 * k, C.sand, 0.12, a, 0.1); }
-    if (w.claim) this.ropes(w, fx, dt); else this.ropeT = 0;
+    for (const p of w.players) if (p.crew.claim) this.ropes(p, fx, dt);
     fx.end(); fx.balls(w.balls, dt, sea, calm);
     // the light, islands and weather
     if (voyage) { const L = voyage.light; this.light.visible = true; const r = L.rise; this.light.position.set(L.x, -55 * (1 - r) * (1 - r), L.z); this.light.userData.beam.rotation.y += dt * 0.7; const n = (voyage.leg + (voyage.phase === 'choice' ? 1 : 0)) / 3; this.dusk = damp(this.dusk ?? n, n, 0.35, dt); if (this.snap) this.dusk = n; this.setMood(voyage.water, Math.min(1, Math.round(this.dusk * 60) / 60)); this.light.userData.beam.visible = this.dusk > 0.45 || voyage.water === 'deep' || voyage.water === 'pan'; }
@@ -109,11 +110,11 @@ export class Stage {
     let a = v.swingA || 0, u = v.swingV || 0; if (!a && !u) return; const n = Math.ceil(dt / 0.02); for (let i = 0; i < n; i++) { u += (-70 * a - 7 * u) * dt / n; a += u * dt / n; }
     if (Math.abs(a) + Math.abs(u) < 1e-4) a = u = 0; v.swingA = a; v.swingV = u; v.body.rotation.z += a * this.calm;
   }
-  ropes(w, fx, dt) {
-    const c = w.claim, a = this.views.get(w.player.id), b = this.views.get(c.ship.id); if (!a || !b) return; this.ropeT = Math.min(1, (this.ropeT || 0) + dt * 1.6); const boss = c.ship.def.boss; const pts = [0.3, 0.45, 0.62, 0.74]; const pd = portDir(w.player.heading), sA = Math.sign((c.ship.x - w.player.x) * pd.x + (c.ship.z - w.player.z) * pd.z) || 1, bd = portDir(c.ship.heading), sB = -Math.sign((c.ship.x - w.player.x) * bd.x + (c.ship.z - w.player.z) * bd.z) || 1;
+  ropes(ship, fx, dt) {
+    const c = ship.crew.claim, a = this.views.get(ship.id), b = this.views.get(c.ship.id); if (!a || !b) return; const across = a.ropeT = a.roped === c.ship.id ? Math.min(1, a.ropeT + dt * 1.6) : 0; a.roped = c.ship.id; const boss = c.ship.def.boss; const pts = [0.3, 0.45, 0.62, 0.74]; const pd = portDir(ship.heading), sA = Math.sign((c.ship.x - ship.x) * pd.x + (c.ship.z - ship.z) * pd.z) || 1, bd = portDir(c.ship.heading), sB = -Math.sign((c.ship.x - ship.x) * bd.x + (c.ship.z - ship.z) * bd.z) || 1;
     const clothes = PLANKS[c.ship.def.plank]; pts.forEach((u, i) => {
-      const A = a.body.localToWorld(a.side(sA, u, 1.02)), ub = c.flip ? 1 - u : u, B = b.body.localToWorld(b.side(sB, boss ? 0.5 + (ub - 0.5) * 0.45 : ub, 1.02)); const end = A.clone().lerp(B, this.ropeT); let last = A; for (let k = 1; k <= 7; k++) { const t = k / 7, q = A.clone().lerp(end, t); q.y -= Math.sin(Math.PI * t) * 0.7 * (1 - 0.3 * Math.sin(this.t * 3 + i)) - (1 - this.ropeT) * Math.sin(Math.PI * t) * 3; fx.line(last, q, 0.13, C.cream); last = q; }
-      if (i % 2 === 0 && this.ropeT >= 1 && c.near < 3.6) { const t = 1 - ((this.t * 0.55 + i * 0.23) % 1), q = A.clone().lerp(B, t), h = w.player.heading; const y = q.y + 0.35; fx.place(q.x, y, q.z, 0.95, 0.5, 3.3, clothes[1], 0, h, 0); fx.place(q.x, y + 0.42, q.z, 0.95, 0.4, 3.3, '#8a4b35', 0, h, 0); fx.place(q.x, y + 0.2, q.z, 1.06, 1, 0.34, C.redL, 0, h, 0); }
+      const A = a.body.localToWorld(a.side(sA, u, 1.02)), ub = c.flip ? 1 - u : u, B = b.body.localToWorld(b.side(sB, boss ? 0.5 + (ub - 0.5) * 0.45 : ub, 1.02)); const end = A.clone().lerp(B, across); let last = A; for (let k = 1; k <= 7; k++) { const t = k / 7, q = A.clone().lerp(end, t); q.y -= Math.sin(Math.PI * t) * 0.7 * (1 - 0.3 * Math.sin(this.t * 3 + i)) - (1 - across) * Math.sin(Math.PI * t) * 3; fx.line(last, q, 0.13, C.cream); last = q; }
+      if (i % 2 === 0 && across >= 1 && c.near < 3.6) { const t = 1 - ((this.t * 0.55 + i * 0.23) % 1), q = A.clone().lerp(B, t), h = ship.heading; const y = q.y + 0.35; fx.place(q.x, y, q.z, 0.95, 0.5, 3.3, clothes[1], 0, h, 0); fx.place(q.x, y + 0.42, q.z, 0.95, 0.4, 3.3, '#8a4b35', 0, h, 0); fx.place(q.x, y + 0.2, q.z, 1.06, 1, 0.34, C.redL, 0, h, 0); }
     });
   }
   /**

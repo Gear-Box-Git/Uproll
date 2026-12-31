@@ -13,13 +13,14 @@ export class Input {
   constructor(canvas, settings) {
     this.s = settings; this.down = new Set(); this.hit = new Set(); this.up = new Set(); this.mx = this.my = 0; this.device = 'keys'; this.pads = []; this.prev = {}; this.menu = []; this.capture = null; this.canvas = canvas; this.active = false; this.steerS = 0; this.rep = {}; this.helmPad = null;
     addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return; // typing a name
       if (this.capture) { e.preventDefault(); if (e.repeat || (NEVER.includes(e.code) && e.code !== 'Escape')) return; this.caught(e.code === 'Escape' ? null : e.code); return; }
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && !this.active) this.menu.push(e.shiftKey ? 'prev' : 'next'); } if (NAV[e.code] || /^F\d$|^Alt/.test(e.code)) e.preventDefault(); if (e.repeat) return;
       this.device = 'keys'; this.press(e.code); const m = NAV[e.code]; if (m) { this.menu.push(m); if (MOVES.includes(m)) this.rep.keys = { m, c: e.code, t: FIRST }; }
     });
     addEventListener('keyup', (e) => { this.release(e.code); if (this.rep.keys?.c === e.code) this.rep.keys = null; }); addEventListener('blur', () => { for (const c of [...this.down]) this.release(c); this.rep = {}; this.onblur?.(); });
     // A click never gives a button the browser's own focus, or Enter would press it twice.
-    addEventListener('mousedown', (e) => { e.preventDefault(); if (this.capture) { this.caught('Mouse' + e.button); return; } this.device = 'keys'; if (!this.active) return; if (!document.pointerLockElement && this.s.mouse !== false) this.lock(); this.press('Mouse' + e.button); });
+    addEventListener('mousedown', (e) => { if (e.target.tagName === 'INPUT' || e.target.closest?.('.code')) return; e.preventDefault(); if (this.capture) { this.caught('Mouse' + e.button); return; } this.device = 'keys'; if (!this.active) return; if (!document.pointerLockElement && this.s.mouse !== false) this.lock(); this.press('Mouse' + e.button); });
     addEventListener('mouseup', (e) => this.release('Mouse' + e.button)); addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => { if (this.active) { this.mx += e.movementX; this.my += e.movementY; } else if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) this.device = 'keys'; });
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.active) this.onunlock?.(); });

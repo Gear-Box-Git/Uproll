@@ -19,8 +19,9 @@ export class Harbour {
     this.folk = []; const F = [[{ top: C.purple, hat: C.cream, skin: C.skin1 }, 13, -15], [{ top: '#fff1dc', hat: C.redL, style: 'wide', skin: C.skin2 }, 15, -8], [{ top: C.teal, hat: C.yellow, style: 'hair', skin: C.skin2 }, 13.5, 5], [{ top: C.redL, hat: C.navy, style: 'bun', skin: C.skin1 }, 13.4, 12], [{ top: C.orange, hat: C.teal, skin: C.skin3 }, 13.6, 17.4]]; F.forEach(([o, x, z], i) => { const m = sailor({ ...o, scale: 1.35 }); m.position.set(x, 3, z); m.rotation.y = -Math.PI / 2; m.userData.ph = i * 1.3; this.scene.add(m); this.folk.push(m); });
     this.piles = new THREE.Group(); this.scene.add(this.piles);
   }
-  enter(profile) {
-    this.profile = profile; if (this.ship) this.ship.dispose(); this.s = makeShip(PLAYER, 0, 0, 0); this.ship = buildPlayer(profile); this.scene.add(this.ship.root); this.drop = null; if (this.hang) { this.unhang(); } this.fx.clear(); this.stock(profile); for (const f of this.folk) f.userData.cheer = 2;
+  /** colours: the sail and flag a player has among friends. */
+  enter(profile, colours = null) {
+    this.profile = profile; if (this.ship) this.ship.dispose(); this.s = makeShip(PLAYER, 0, 0, 0); this.ship = buildPlayer(colours ? { ...profile, sail: colours.sail, flag: colours.flag } : profile); this.scene.add(this.ship.root); this.drop = null; if (this.hang) { this.unhang(); } this.fx.clear(); this.stock(profile); for (const f of this.folk) f.userData.cheer = 2;
   }
   stock(profile) { for (const c of [...this.piles.children]) { c.geometry.dispose(); this.piles.remove(c); } const list = []; for (const k in profile.stock) for (let i = 0; i < profile.stock[k]; i++) list.push(PLANKS[k][i % 3]); if (!list.length) return; const k = new Kit(); list.slice(0, 120).forEach((c, i) => { const pile = Math.floor(i / 30), j = i % 30, row = Math.floor(j / 5), q = j % 5; k.box(0.82, 0.42, 4.6, c, { p: [16.2 + (q - 2) * 0.9, 3.3 + row * 0.46, [19.5, -15, 27, 6][pile] + ((i * 7) % 5) * 0.09] }); }); this.piles.add(k.mesh()); }
   /** Swing a new part across on the crane. */

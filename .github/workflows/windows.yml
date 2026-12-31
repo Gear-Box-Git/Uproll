@@ -1,0 +1,92 @@
+name: Windows build
+
+# Every pull request and every change to main is tested, packaged and opened on real Windows.
+# To publish: Actions > Windows build > Run workflow, on main, with "Publish a release" ticked.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release with the version in package.json
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}-${{ inputs.publish }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm test
+      - name: Package the game folder
+        run: npm run package
+      - name: Wrap it into a single exe
+        run: npx electron-builder --win portable --x64 --prepackaged dist/Uproll-win32-x64 --publish never
+      - name: Zip the game folder
+        run: |
+          New-Item -ItemType Directory dist/release, dist/zip | Out-Null
+          Copy-Item -Recurse dist/Uproll-win32-x64 dist/zip/Uproll
+          Push-Location dist/zip
+          7z a -tzip ../release/Uproll-Windows.zip Uproll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          Move-Item dist/single/Uproll.exe dist/release/Uproll.exe
+      - name: Open and close the finished files
+        run: |
+          7z x dist/release/Uproll-Windows.zip -odist/unzipped
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/smoke.mjs dist/unzipped/Uproll/Uproll.exe dist/release/Uproll.exe
+      - name: Keep the pictures from the check
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-pictures
+          path: shots/
+          if-no-files-found: ignore
+      - name: Keep the finished files
+        uses: actions/upload-artifact@v7
+        with:
+          name: Uproll-${{ steps.version.outputs.version }}
+          path: dist/release/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Uproll-${{ needs.build.outputs.version }}
+          path: files
+      # Stops with an error if this version is already out, so a published release is never replaced.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "::error::$TAG is already published. Raise the version first."; exit 1; fi
+          gh release create "$TAG" files/Uproll-Windows.zip files/Uproll.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Uproll ${TAG#v}" --generate-notes
