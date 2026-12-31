@@ -57,15 +57,16 @@ export class Battle {
   best() { let b = null; this.score.forEach((s, i) => { if (!this.gone[i] && (b === null || s > this.score[b])) b = i; }); return b; }
 }
 
-const CROWD = 0.75, AFTER_BOSS = 9;
+const CROWD = 0.6, AFTER_BOSS = 9;
 /**
- * A voyage with friends. The host's ship leads: where it goes, the voyage goes. Everyone shares one hold,
- * and a captain who is sunk is fished out when the fight is won.
+ * A voyage of the campaign with friends. The host's ship leads: where it goes, the voyage goes. Everyone shares one hold,
+ * and a captain who is sunk is fished out when the fight is won. The log it keeps is a stand-in: each player's own
+ * captain is written up from the events. resume: a voyage saved at a choice. easy: gentle seas. learn: a first voyage.
  */
 export class Fleet extends Voyage {
-  constructor({ water = 'nursery', seed = 1, crews, tide = 0, beaten = {} }) {
-    const chart = newProfile(); chart.taught.done = 1; chart.unlocked = WATER_ORDER.length; chart.tide = tide; chart.beaten = { ...beaten };
-    super(chart, water, { seed, crews }); this.kind = 'fleet';
+  constructor({ water = 'nursery', seed = 1, crews, tide = 0, beaten = {}, resume = null, easy = false, learn = false }) {
+    const chart = newProfile(); chart.taught.done = learn ? 0 : 1; chart.unlocked = WATER_ORDER.length; chart.tide = tide; chart.beaten = { ...beaten };
+    super(chart, water, { seed, crews, resume }); this.kind = 'fleet'; this.easy = !!easy; if (resume) this.comeBack(resume);
   }
   muster(crews) {
     const w = this.world, lead = w.players[0]; this.crowd = 1 + CROWD * (crews.length - 1);
@@ -75,8 +76,18 @@ export class Fleet extends Voyage {
       p.name = c.name || 'Captain'; p.crew.fit = cleanFit(c.fit); p.maxHull = p.hull = maxHull({ hullLvl: clamp(Math.floor(c.hullLvl) || 0, 0, 6) }); p.crew.hold = lead.crew.hold; p.crew.parts = lead.crew.parts;
     });
   }
+  save() { return { ...super.save(), mates: this.world.players.map((p) => ({ name: p.name, hull: p.hull, sails: p.sails, guns: p.guns })) }; }
+  /** Everyone who was there finds their ship as it was. The hold is one hold again. */
+  comeBack(v) {
+    const ps = this.world.players, lead = ps[0], left = [...(v.mates || [])];
+    for (const p of ps) {
+      p.crew.hold = lead.crew.hold; p.crew.parts = lead.crew.parts; const at = left.findIndex((m) => m.name === p.name), m = at < 0 ? { hull: p.maxHull, sails: p.maxSails, guns: p.maxGuns } : left.splice(at, 1)[0];
+      p.hull = clamp(m.hull, 1, p.maxHull); p.sails = Math.min(m.sails, p.maxSails); p.guns = Math.min(m.guns, p.maxGuns); p.holes = Array.from({ length: Math.floor(p.maxHull - p.hull) }, (_, i) => ({ a: (i * 5.3) % 14 - 7, s: i % 2 ? 1 : -1 }));
+    }
+    this.profile.voyage = v.over ? v : this.save(); // the ending is still owed
+  }
   step(dt, orders = []) {
-    const w = this.world; obeyAll(w, orders); w.player = this.flagship(); super.step(dt);
+    const w = this.world; if (this.phase === 'choice') w.tutor = false; w.gentle = (this.easy ? 0.5 : 1) * (w.tutor ? 0.55 : 1); obeyAll(w, orders); w.player = this.flagship(); super.step(dt);
     if (this.phase === 'over' && this.t > AFTER_BOSS && !this.done) { w.player = this.flagship(); this.finish('home'); } w.player = w.me;
   }
   flagship() { const w = this.world; return w.players.find((p) => p.state === 'fight') || w.players[0]; }

@@ -5,7 +5,7 @@
 //
 // No pictures or menus in here, so the tests can run a party with pretend lines.
 import { Battle, Fleet, MAX_CAPTAINS, HELM, LEFT, packOrders, readOrders, cleanFit, digest, nearestCaptain } from '../sim/match.js';
-import { freeze, thaw } from './snap.js'; import { repair } from '../sim/profile.js'; import { WATER_ORDER, SEATS } from '../sim/data.js'; import { clamp } from '../sim/util.js';
+import { freeze, thaw } from './snap.js'; import { repair, repairVoyage, cleanHaul } from '../sim/profile.js'; import { WATER_ORDER, SEATS } from '../sim/data.js'; import { clamp } from '../sim/util.js';
 
 export const STEP = 1 / 60;
 const CHECK = 120;          // steps between checks that everyone agrees
@@ -17,15 +17,17 @@ const FAIR = 8;             // most steps the host's own orders are held back in
 // ---- never trust what comes down the line
 export const cleanName = (n) => String(n ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/'/g, '’').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Captain';
 export function cleanLook(l) { const p = repair({ hullPlanks: l?.hullPlanks, mends: l?.mends }); return { hullPlanks: p.hullPlanks, mends: p.mends, fit: cleanFit(l?.fit), hullLvl: clamp(Math.floor(l?.hullLvl) || 0, 0, 6) }; }
-export function cleanPlan(c) { const water = WATER_ORDER.includes(c?.water) || (c?.kind === 'fleet' && c?.water === 'open') ? c.water : 'nursery'; return { kind: c?.kind === 'fleet' ? 'fleet' : 'battle', water, goal: clamp(Math.floor(c?.goal) || 3, 1, 5) }; }
-const cleanPlayer = (p) => ({ id: p.id | 0, colour: clamp(p.colour | 0, 0, SEATS.length - 1), name: cleanName(p.name), look: cleanLook(p.look), kit: cleanFit(p.kit), lag: !!p.lag });
+/** port: the campaign is under way, so anyone not at sea is in harbour. sea: a voyage is out. opened, boss, tide: the host's chart. */
+export function cleanPlan(c) { const water = WATER_ORDER.includes(c?.water) || (c?.kind === 'fleet' && c?.water === 'open') ? c.water : 'nursery'; return { kind: c?.kind === 'fleet' ? 'fleet' : 'battle', water, goal: clamp(Math.floor(c?.goal) || 3, 1, 5), port: !!c?.port, sea: !!c?.sea, opened: clamp(Math.floor(c?.opened) || 1, 1, WATER_ORDER.length), boss: !!c?.boss, tide: clamp(Math.floor(c?.tide) || 0, 0, 9) }; }
+const cleanPlayer = (p) => ({ id: p.id | 0, colour: clamp(p.colour | 0, 0, SEATS.length - 1), name: cleanName(p.name), look: cleanLook(p.look), ship: cleanLook(p.ship), kit: cleanFit(p.kit), ready: !!p.ready, lag: !!p.lag });
 const now = () => performance.now();
 
 export class Party {
-  /** hooks: changed() the group or plan changed, started(), stepped(events), ended(why), over(why) the whole party is finished. */
-  constructor({ host, name, look, kit, version, hooks }) {
+  /** look: your own ship, for battles. ship: the one you sail in the campaign. kit: parts picked for a battle.
+   * hooks: changed() the group or plan changed, started(), stepped(events), ended(why), over(why) the whole party is finished. */
+  constructor({ host, name, look, ship, kit, version, hooks }) {
     this.host = host; this.version = version; this.hooks = hooks; this.game = null; this.closed = false; this.nextId = 1; this.guests = new Map(); this.link = null; this.gameId = 0; this.lastBeat = 0;
-    this.self = { id: 0, colour: 0, name: cleanName(name), look: cleanLook(look), kit: cleanFit(kit), lag: false }; this.players = host ? [this.self] : []; this.plan = { kind: 'battle', water: 'nursery', goal: 3 };
+    this.self = { id: 0, colour: 0, name: cleanName(name), look: cleanLook(look), ship: cleanLook(ship), kit: cleanFit(kit), ready: false, lag: false }; this.players = host ? [this.self] : []; this.plan = cleanPlan({ kind: 'battle' });
   }
   get full() { return this.players.length >= MAX_CAPTAINS; }
   get playing() { return !!this.game; }
@@ -39,7 +41,7 @@ export class Party {
   /** Guest: our line to the host has opened. */
   join(link) {
     this.link = link; link.onmessage = (m) => this.fromHost(m); link.onfast = (t) => this.fastFromHost(t); link.onclose = () => this.finish(this.why || 'lost');
-    link.send({ t: 'hello', version: this.version, name: this.self.name, look: this.self.look, kit: this.self.kit });
+    link.send({ t: 'hello', version: this.version, name: this.self.name, look: this.self.look, ship: this.self.ship, kit: this.self.kit });
   }
   lose(g) {
     if (!g.player) return; this.guests.delete(g.player.id); this.players = this.players.filter((p) => p !== g.player); if (this.game) { const i = this.game.crew.findIndex((c) => c.id === g.player.id); if (i >= 0) this.game.leaving.add(i); }
@@ -56,26 +58,45 @@ export class Party {
       const no = m.version !== this.version ? 'version' : this.full ? 'full' : null; if (no) { g.link.send({ t: 'bye', why: no, version: this.version }); setTimeout(() => g.link.close(), 400); return; }
       const colour = SEATS.findIndex((_, i) => !this.players.some((p) => p.colour === i)); g.player = cleanPlayer({ ...m, id: this.nextId++, colour }); this.players.push(g.player); this.guests.set(g.player.id, g); this.lately = `${g.player.name} is here`; this.tellRoom();
     } else if (!g.player) return;
-    else if (m.t === 'kit') { g.player.kit = cleanFit(m.kit); this.tellRoom(); } else if (m.t === 'resync') this.putRight(g); else if (m.t === 'bye') g.link.close();
+    else if (m.t === 'kit') { g.player.kit = cleanFit(m.kit); this.tellRoom(); } else if (m.t === 'ship') { g.player.ship = cleanLook(m.ship); this.tellRoom(); } else if (m.t === 'ready') { g.player.ready = !!m.on; this.tellRoom(); } else if (m.t === 'resync') this.putRight(g); else if (m.t === 'bye') g.link.close();
   }
   tellRoom() { if (!this.host || this.closed) return; for (const g of this.guests.values()) g.link.send({ t: 'room', you: g.player.id, players: this.players, plan: this.plan }); this.hooks.changed(); }
   setPlan(p) { this.plan = cleanPlan({ ...this.plan, ...p }); this.tellRoom(); }
   setKit(kit) { this.self.kit = cleanFit(kit); if (this.host) this.tellRoom(); else this.link.send({ t: 'kit', kit: this.self.kit }); }
 
+  /** Your campaign ship has changed: a new part, a thicker hull, a different captain. */
+  setShip(ship) { this.self.ship = cleanLook(ship); if (this.host) this.tellRoom(); else this.link.send({ t: 'ship', ship: this.self.ship }); }
+  setReady(on) { this.self.ready = on; if (this.host) this.tellRoom(); else { this.link.send({ t: 'ready', on }); this.hooks.changed(); } }
+  /** Friends in harbour the host is still waiting for. */
+  get busy() { return this.players.filter((p) => p !== this.self && !p.ready); }
+
   // ---- starting and stopping
+  /** extra: { beaten, resume, easy, learn }, for the campaign. Once it is under way the host can sail on alone until friends are back. */
   start(extra = {}) {
-    if (!this.host || this.game || this.players.length < 2) return false; const duel = this.plan.kind === 'battle';
-    const m = { t: 'start', id: ++this.gameId, plan: { ...this.plan, seed: (Math.random() * 2 ** 31) | 0, tide: extra.tide | 0, beaten: extra.beaten || {} }, crew: this.players.map((p) => ({ id: p.id, fit: duel ? p.kit : p.look.fit, hullLvl: p.look.hullLvl })) };
-    for (const g of this.guests.values()) { g.have = 0; g.done = 0; g.helm = 0; g.stamp = 0; g.queue = []; g.fresh = now(); g.link.send(m); } this.begin(m); return true;
+    const duel = this.plan.kind === 'battle'; if (!this.host || this.game || (this.players.length < 2 && !this.plan.port)) return false; if (!duel) this.plan.port = this.plan.sea = true;
+    const m = { t: 'start', id: ++this.gameId, plan: { ...this.plan, seed: (Math.random() * 2 ** 31) | 0, beaten: extra.beaten || {}, resume: extra.resume || null, easy: !!extra.easy, learn: !!extra.learn }, crew: this.players.map((p) => ({ id: p.id, fit: duel ? p.kit : p.ship.fit, hullLvl: p.ship.hullLvl })) };
+    for (const g of this.guests.values()) { g.have = 0; g.done = 0; g.helm = 0; g.stamp = 0; g.queue = []; g.fresh = now(); g.link.send(m); } this.begin(m); if (!duel) this.tellRoom(); return true;
   }
   begin(m) {
-    const plan = { ...cleanPlan(m.plan), seed: m.plan.seed | 0, tide: clamp(m.plan.tide | 0, 0, 9), beaten: Object.fromEntries(Object.entries(m.plan.beaten || {}).filter(([k, v]) => /^[a-z]+$/.test(k) && v > 0)) };
+    const plan = { ...cleanPlan(m.plan), seed: m.plan.seed | 0, easy: !!m.plan.easy, learn: !!m.plan.learn, beaten: Object.fromEntries(Object.entries(m.plan.beaten || {}).filter(([k, v]) => /^[a-z]+$/.test(k) && v > 0)) };
+    plan.resume = plan.kind === 'fleet' ? repairVoyage(m.plan.resume, { unlocked: WATER_ORDER.length, boss: 1, hullLvl: 6 }) : null; if (plan.resume) plan.water = plan.resume.route; for (const p of this.players) p.ready = false; this.self.ready = false;
     const crew = m.crew.slice(0, MAX_CAPTAINS).map((c) => ({ ...(this.players.find((p) => p.id === c.id) || cleanPlayer({ id: c.id })), fit: cleanFit(c.fit), hullLvl: clamp(c.hullLvl | 0, 0, 6) })), mine = crew.findIndex((c) => c.id === this.self.id); if (mine < 0) return;
     const match = plan.kind === 'fleet' ? new Fleet({ ...plan, crews: crew }) : new Battle({ ...plan, crews: crew }); this.gameId = m.id;
     this.game = { id: m.id, match, crew, mine, plan, tick: 0, frames: [], base: 1, acc: 0, leaving: new Set(), left: new Set(), own: [], edges: 0, sums: new Map(), theirs: new Map(), pend: [], sent: 0, low: 99, lowT: 0, rate: 1, starve: 0, delay: 0 }; this.follow(); this.hooks.started();
   }
-  /** Back to the room. The host can call everyone in early. */
-  stop() { if (!this.game) return; if (this.host) for (const g of this.guests.values()) g.link.send({ t: 'stop', id: this.game.id }); this.end('stopped'); }
+  /** Back to the room. The host can call everyone in early. why 'done': the voyage is over, and on to the harbour. Each friend is sent the steps they haven't had, so nobody misses the end. */
+  stop(why = 'stopped') {
+    const G = this.game; if (!G) return; if (!this.host) { this.end(why); return; } const done = why === 'done';
+    for (const g of this.guests.values()) { const from = Math.max(G.base, g.have + 1); g.link.send({ t: 'stop', id: G.id, why, ...(done ? { from, rest: G.frames.slice(from - G.base), result: G.match.result } : {}) }); }
+    this.end(why); if (G.plan.kind === 'fleet') { this.plan.sea = false; this.plan.port = done; this.tellRoom(); }
+  }
+  /** Guest: the host says it is over. Run what is left, so we see the end too. */
+  stopped(m) {
+    const G = this.game, done = m.why === 'done'; if (done && Array.isArray(m.rest)) for (const f of m.rest.slice(Math.max(0, G.base + G.frames.length - m.from))) if (Array.isArray(f)) G.frames.push(f);
+    while (done && this.game === G && G.frames.length && !G.match.done) { G.base++; this.run(G.frames.shift()); } if (this.game !== G) return;
+    if (done && !G.match.done) { G.match.done = true; G.match.result = cleanHaul(m.result); this.hooks.stepped([{ type: 'voyageOver', how: G.match.result.how }]); } // our copy had drifted: take the host's word for what is in the hold
+    this.end(done ? 'done' : 'stopped');
+  }
   end(why) { const g = this.game; this.game = null; this.hooks.ended(why, g); }
 
   /** The ship this screen follows: ours, or a friend's once ours has gone down. */
@@ -99,6 +120,7 @@ export class Party {
       const f = G.crew.map((c, i) => { if (i === G.mine) return mine; if (G.leaving.delete(i)) { G.left.add(i); return [0, LEFT]; } const g = this.guests.get(c.id); if (!g || G.left.has(i)) return [0, 0]; const q = g.queue.shift() || 0; return [g.helm, q | g.side]; }).flat();
       G.frames.push(f); this.run(f);
     }
+    if (this.game === G && G.match.done && G.plan.kind === 'fleet') this.stop('done');
   }
   keepUp(dt) {
     const G = this.game; if (G.edges) { G.pend.push([++G.sent, G.edges]); if (G.pend.length > 40) G.pend.shift(); G.edges = 0; }
@@ -120,7 +142,7 @@ export class Party {
     else if (m.t === 'start') { if (G) this.end('stopped'); this.begin(m); }
     else if (m.t === 'bye') { this.why = m.why || 'closed'; this.hostVersion = String(m.version || '').slice(0, 12); this.finish(this.why); }
     else if (!G || m.id !== G.id) return;
-    else if (m.t === 'stop') this.end('stopped');
+    else if (m.t === 'stop') this.stopped(m);
     else if (m.t === 'sum') { G.theirs.set(m.k, m.h); G.theirs.delete(m.k - CHECK * 20); this.compare(m.k); }
     else if (m.t === 'snap') {
       const match = thaw(m.m), last = G.base + G.frames.length - 1; G.frames = m.k < last ? G.frames.slice(m.k + 1 - G.base) : []; if (m.k + 1 < G.base) { G.asked = false; return; } // already past it: ask again at the next check

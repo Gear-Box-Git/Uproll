@@ -47,9 +47,15 @@
 - Player feedback: rivals sailed straight through home. In 160 robot fights held beside the island they spent 495 seconds inside it. Now none do: they steer round it, and the shore stops anything that drifts in.
 - `node tools/ashore.mjs` counts it, and `node tools/shore-shot.mjs snipe` takes pictures.
 
+## 11. The campaign with friends (1.4.0)
+- Voyages together became the whole campaign: lessons, harbour, parts, thicker hulls, every water and captain, Largo, the ending, the Long Way Round and the tide.
+- Robots play it from a bare ship to Largo with one to four captains, usually in 6 to 14 voyages and one to two hours, about the same as alone, also when every voyage is broken off and carried on from the save.
+- `node tools/friends.mjs fleet 3` joins three real copies through the menus and goes through harbour, voyage, building, saving, carrying on and the ending. For Largo it skips ahead and starts the fight nearly won.
+
 ## Known shortfalls
+- The harbour shows only your own ship. Friends' ships are a list with their parts.
 - Games with friends have not been played by people, or between two real homes. Some networks (many phones, some offices and schools) block direct games, and there is no relay to fall back on.
-- A friend who loses the line can't rejoin a fight that is under way. They can join the next one.
+- A friend who loses the line can't rejoin a fight that is under way. They wait in harbour for the next one, or the host can call everyone back and carry on from the last choice.
 - The music has been measured but we have not heard it.
 - Not yet tried with a physical controller. We have not run the Windows build ourselves.
 - The Pan is the slowest water. A robot needs about 17 minutes a voyage, because a flat sea makes you swing the guns by hand.

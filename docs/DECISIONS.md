@@ -18,5 +18,10 @@
 16. **With friends, the swells are anchored between the captains.** Alone, your roll is perfectly steady. Together, everyone has to see the same sea, so it speeds up and slows down a little as you move apart.
 17. **In a battle the host's orders wait about as long as the slowest friend's,** so hosting is little advantage.
 18. **A loaded broadside pointing at you shows the same red mark as a rival about to fire.** People give no other warning.
-19. **Everyone keeps the whole hold after a voyage together,** and also if the line drops, so nobody loses by helping.
+19. **Everyone keeps the whole hold after a voyage together,** so nobody loses by helping.
 20. **Rivals sail round the home island, and it is solid.** They look ahead by about a turning circle and follow the shore. If something still puts a hull on the beach, `src/sim/land.js` moves it off. The leader's own ship needs no wall, because the harbour takes it in, or the island keeps its distance, before it touches.
+21. **The campaign with friends has its own captain and save.** Friends can start from the beginning together without anyone losing the ship they play alone. A copy of the solo captain can be brought along instead.
+22. **Each player keeps their own ship and planks, and the host's chart leads.** Any mix of friends can sail together, on any evening, and whoever hosts can carry on. Friends who come along get the host's open waters.
+23. **The harbour waits for everyone, but not for ever.** Friends press Ready. The host is told who is still building and can press again to sail anyway.
+24. **If the line drops, the voyage goes back to the last choice** on every computer. Before 1.4.0 the hold was sent home instead, which could now bring the same planks home twice.
+25. **Each extra captain makes rivals 60% tougher and their shots 5% harder.** At 75% and 15% two to four robots beat Largo about half as often as one alone.

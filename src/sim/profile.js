@@ -14,10 +14,11 @@ export function newProfile() {
 const KINDS = [...Object.values(RIVALS).map((r) => r.plank), BOSS.plank];
 /** Only known kinds of plank, in whole numbers. */
 const pile = (from) => { const o = {}; for (const k of KINDS) { const n = Math.floor(from?.[k]); if (n > 0 && Number.isFinite(n)) o[k] = n; } return o; };
+const num = (v, a, b, f) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.floor(v))) : f);
 /** A saved voyage that makes no sense is dropped. You wake up in harbour with everything else intact. */
-function repairVoyage(v, p, num) {
+export function repairVoyage(v, p) {
   if (!v || typeof v !== 'object' || !WATER_ORDER.includes(v.water) || !waters(p).includes(v.route) || (v.route !== 'open' && v.route !== v.water)) return null;
-  const top = maxHull(p), fin = (n, f) => (Number.isFinite(n) ? n : f); return { route: v.route, water: v.water, leg: num(v.leg, 0, 1e4, 0), hull: Math.min(top, Math.max(1, fin(v.hull, top))), sails: Math.max(0, fin(v.sails, PLAYER.sails)), guns: Math.max(0, fin(v.guns, PLAYER.gunHp)), hold: pile(v.hold), parts: (Array.isArray(v.parts) ? v.parts : []).filter((k) => Object.hasOwn(PARTS, k)), ...(['claimed', 'sunk'].includes(v.over) ? { over: v.over } : {}) };
+  const top = maxHull(p), fin = (n, f) => (Number.isFinite(n) ? n : f); return { route: v.route, water: v.water, leg: num(v.leg, 0, 1e4, 0), hull: Math.min(top, Math.max(1, fin(v.hull, top))), sails: Math.max(0, fin(v.sails, PLAYER.sails)), guns: Math.max(0, fin(v.guns, PLAYER.gunHp)), hold: pile(v.hold), parts: (Array.isArray(v.parts) ? v.parts : []).filter((k) => Object.hasOwn(PARTS, k)), ...(['claimed', 'sunk'].includes(v.over) ? { over: v.over } : {}), ...(Array.isArray(v.mates) ? { mates: v.mates.slice(0, 4).map((m) => ({ name: String(m?.name ?? '').replace(/[<>&]/g, '').slice(0, 16), hull: Math.max(1, fin(m?.hull, top)), sails: Math.max(0, fin(m?.sails, PLAYER.sails)), guns: Math.max(0, fin(m?.guns, PLAYER.gunHp)) })) } : {}) };
 }
 /** Bring an old or damaged save up to date without losing what is good in it. */
 export function repair(p) {
@@ -28,11 +29,10 @@ export function repair(p) {
   if (!out.won.includes('ladle')) out.won.push('ladle');
   for (const s of SLOTS) if (out.fit[s] && (!PARTS[out.fit[s]] || !out.built.includes(out.fit[s]))) out.fit[s] = null;
   out.hullPlanks = Array.isArray(p.hullPlanks) && p.hullPlanks.length === HULL_PLANKS ? p.hullPlanks.map((k) => (k === 'odd' || KINDS.includes(k) ? k : 'own')) : d.hullPlanks;
-  const num = (v, a, b, f) => (Number.isFinite(v) ? Math.min(b, Math.max(a, Math.floor(v))) : f);
   out.unlocked = num(out.unlocked, 1, 5, 1); out.hullLvl = num(out.hullLvl, 0, HULL_COSTS.length, 0); out.boss = num(out.boss, 0, 1e6, 0); out.tide = num(out.tide, 0, 9, 0);
   out.stock = pile(p.stock); if (!waters(out).includes(out.water)) out.water = WATER_ORDER[out.unlocked - 1];
   out.mends = repairMends(p.mends); if (Number.isFinite(p.stats?.mended)) out.stats.mended = p.stats.mended;
-  out.voyage = repairVoyage(p.voyage, out, num); out.v = VERSION; return out;
+  out.voyage = repairVoyage(p.voyage, out); out.v = VERSION; return out;
 }
 /** The ship starts out neat. Every repair leaves a mark: odd boards over old holes and squares of cloth on the sails. */
 export const MAX_BOARDS = 20, MAX_CLOTHS = 14;
@@ -69,15 +69,22 @@ export function build(p, key) {
 }
 export function fitPart(p, slot, key) { if (key && (!p.built.includes(key) || PARTS[key].slot !== slot)) return false; p.fit[slot] = key; return true; }
 export function thicken(p) { const c = HULL_COSTS[p.hullLvl]; if (c === undefined || !spend(p, c)) return false; p.hullLvl++; return true; }
-// ---- what a voyage with friends brings to your own career. Your own voyage, if one is under way, is left alone.
-/** A captain is beaten. The next water opens only if you had already earned this one. */
+// ---- the campaign with friends. Every player has their own captain for it, and these write each voyage into that captain's log.
+/** A captain is beaten. The next water opens for everyone who was there. water: null on the Long Way Round. */
 export function bankCaptain(p, kind, water) {
-  p.beaten[kind] = (p.beaten[kind] || 0) + 1; const at = WATER_ORDER.indexOf(water); if (at < 0 || at > 3 || at + 1 !== p.unlocked) return null;
+  p.beaten[kind] = (p.beaten[kind] || 0) + 1; const at = WATER_ORDER.indexOf(water); if (at < 0 || at > 3 || at + 2 <= p.unlocked) return null;
   p.unlocked = at + 2; return WATER_ORDER[at + 1];
 }
-/** Everyone brings home the whole hold. Planks aren't shared out, so nobody loses by helping. */
-export function bankHome(p, { hold, parts, planks: n }) {
-  for (const k of KINDS) if (hold[k]) p.stock[k] = (p.stock[k] || 0) + hold[k]; p.stats.planks += n; p.stats.voyages++;
-  const fresh = [...new Set(parts)].filter((k) => PARTS[k] && !p.won.includes(k)); p.won.push(...fresh); return fresh;
+/** The end of a voyage, home or lost. Everyone brings home the whole hold: planks aren't shared out, so nobody loses by helping. Returns the parts that are new. */
+export function bankVoyage(p, { how, hold, parts, planks: n }, ship) {
+  const home = how === 'home'; let fresh = []; p.voyage = null; p.stats.voyages++; mendHome(p, ship, !home); if (!home) { p.stats.lost++; return fresh; }
+  for (const k of KINDS) if (hold[k]) p.stock[k] = (p.stock[k] || 0) + hold[k]; p.stats.planks += n;
+  fresh = [...new Set(parts)].filter((k) => PARTS[k] && !p.won.includes(k)); p.won.push(...fresh); return fresh;
 }
+/** Only real planks and parts, whatever a friend's computer says was in the hold. */
+export function cleanHaul(r) { const hold = pile(r?.hold); return { how: r?.how === 'home' ? 'home' : 'lost', hold, planks: Object.values(hold).reduce((a, b) => a + b, 0), lost: 0, parts: (Array.isArray(r?.parts) ? r.parts : []).filter((k) => Object.hasOwn(PARTS, k)) }; }
+/** A captain for the campaign with friends. The lessons aren't given twice. */
+export function newCrewCaptain(solo) { const p = newProfile(); if (solo?.taught?.done) p.taught = { ...solo.taught }; return p; }
+/** Take your own captain along: a copy, so the one at home is left as they were. */
+export const copyCaptain = (solo) => repair({ ...JSON.parse(JSON.stringify(solo)), voyage: null });
 export const waters = (p) => WATER_ORDER.slice(0, p.unlocked).concat(p.boss ? ['open'] : []);

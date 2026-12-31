@@ -1,7 +1,7 @@
 // Playing with friends: the menus for hosting and joining, and everything drawn
 // over the sea that a game with friends needs.
 import { el } from './hud.js'; import { Link } from '../net/link.js'; import { Party, cleanName } from '../net/party.js'; import { MAX_CAPTAINS } from '../sim/match.js';
-import { PARTS, SLOTS, SEATS, WATERINFO, WATER_ORDER, OPEN } from '../sim/data.js'; import { waters } from '../sim/profile.js'; import { clamp, dist2d } from '../sim/util.js';
+import { PARTS, SLOTS, SEATS, WATERINFO, WATER_ORDER, OPEN } from '../sim/data.js'; import { newCrewCaptain, copyCaptain } from '../sim/profile.js'; import { clamp, dist2d } from '../sim/util.js';
 
 const NAMES = ['Fennel', 'Pickle', 'Marrow', 'Sorrel', 'Biscuit', 'Turnip', 'Nutmeg', 'Barley', 'Clove', 'Radish'];
 const SLOTNAME = { bow: 'Bow', guns: 'Guns', keel: 'Keel' }, PATIENCE = 25000;
@@ -24,6 +24,9 @@ export class Friends {
   at(page) { return this.g.menus.page === page; }
   async copy(text) { try { if (window.uproll?.copy) await window.uproll.copy(text); else await navigator.clipboard.writeText(text); return true; } catch { return false; } }
   async paste() { try { return window.uproll?.paste ? await window.uproll.paste() : await navigator.clipboard.readText(); } catch { return ''; } }
+  /** What friends see of our campaign ship. */
+  ship(p = this.g.crew) { return { hullPlanks: p.hullPlanks, mends: p.mends, fit: p.fit, hullLvl: p.hullLvl }; }
+  tale(p) { if (!p.stats.voyages && !p.voyage && !p.built.length) return 'Brand new'; const n = p.built.length; return `${p.boss ? 'Beat Madame Largo' : waterName(WATER_ORDER[p.unlocked - 1])}, ${n} ${n === 1 ? 'part' : 'parts'} built`; }
   hangUp() { this.pending?.close(); this.pending = null; this.code = ''; clearTimeout(this.patience); }
 
   // ---- first screen
@@ -38,27 +41,33 @@ export class Friends {
     const done = (keep) => { if (over) return; over = true; if (keep && i.value.trim()) { g.settings.name = cleanName(i.value); g.applySettings(); } if (this.at('friends')) this.open('name'); }; i.addEventListener('blur', () => done(true)); i.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); done(e.key === 'Enter'); } });
   }
   begin(host) {
-    const g = this.g, p = g.profile, look = { hullPlanks: p.hullPlanks, mends: p.mends, fit: p.fit, hullLvl: p.hullLvl };
-    return g.party = new Party({ host, name: this.name, look, kit: this.kit, version: g.version, hooks: { changed: () => { if (this.at('room')) this.room(this.g.menus.sel?.dataset.a); else if (this.at('waiting')) this.room(); }, started: () => g.partyStart(), stepped: (e) => g.partyEvents(e), swapped: () => g.partySwap(), ended: (why, G) => g.partyEnd(why, G), over: (why, G) => g.partyOver(why, G) } });
+    const g = this.g, look = this.ship(g.solo);
+    return g.party = new Party({ host, name: this.name, look, ship: this.ship(), kit: this.kit, version: g.version, hooks: { changed: () => g.partyNews(), started: () => g.partyStart(), stepped: (e) => g.partyEvents(e), swapped: () => g.partySwap(), ended: (why, G) => g.partyEnd(why, G), over: (why, G) => g.partyOver(why, G) } });
   }
 
   // ---- hosting
-  host() { this.begin(true); this.party.plan.water = this.g.profile.water === 'open' ? 'nursery' : this.g.profile.water; this.note = 'Invite a friend to get started.'; this.room('invite'); }
+  host() { this.begin(true); this.party.setPlan({ kind: 'fleet' }); this.note = 'Invite a friend to get started.'; this.room('invite'); }
   room(focus = 0, note = null) {
     const g = this.g, P = this.party; if (!P) return; const plan = P.plan, duel = plan.kind === 'battle', lead = P.host; if (note !== null) this.note = note; else if (P.lately) this.note = P.lately + '.'; P.lately = null;
     const say = (label, v, a, h) => (lead ? `<button data-a="${a}" data-adj="1" data-h="${h}">${label}<b>${v}</b></button>` : `<div class="line">${label}<b>${v}</b></div>`);
-    const part = (s) => PARTS[P.self.kit[s]], n = P.players.length, W = plan.water === 'open' ? OPEN : WATERINFO[plan.water];
-    const rows = [say('Game', duel ? 'Battle' : 'Voyage together', 'kind', duel ? 'Captain against captain. The last one afloat wins the round.' : 'Sail with your friends against the rivals. Everyone brings home every plank.'), say('Water', waterName(plan.water), 'water', W.line), duel ? say('Rounds to win', plan.goal, 'goal', 'The first captain to win this many rounds wins the battle.') : '',
+    const part = (s) => PARTS[P.self.kit[s]], n = P.players.length, W = plan.water === 'open' ? OPEN : WATERINFO[plan.water], kept = !duel && lead && g.crew.voyage;
+    const rows = [say('Game', duel ? 'Battle' : 'Campaign', 'kind', duel ? 'Captain against captain. The last one afloat wins the round.' : 'Every water, captain and part, all the way to Madame Largo. Everyone brings home every plank and builds on their own ship.'), duel ? say('Water', waterName(plan.water), 'water', W.line) : `<button data-a="cap" data-h="${lead ? 'Your chart decides which waters are open to everyone. ' : ''}This captain is kept apart from the one you play alone.">Your captain<b>${this.tale(g.crew)}</b></button>`, duel ? say('Rounds to win', plan.goal, 'goal', 'The first captain to win this many rounds wins the battle.') : '',
       ...(duel ? SLOTS.map((s) => `<button data-a="kit:${s}" data-adj="1" data-h="${part(s) ? part(s).does : 'Pick any part for this battle, won or not. Everyone has the same hull.'}">Your ${SLOTNAME[s].toLowerCase()}<b>${part(s)?.name || 'Plain'}</b></button>`) : [])];
     const change = (b, d) => {
       const a = b.dataset.a, turn = (list, v) => list[(list.indexOf(v) + d + list.length) % list.length]; g.audio.play('tick');
-      if (a === 'kind') { const kind = duel ? 'fleet' : 'battle', ok = kind === 'fleet' ? waters(g.profile) : WATER_ORDER; P.setPlan({ kind, water: ok.includes(plan.water) ? plan.water : ok[0] }); } else if (a === 'water') P.setPlan({ water: turn(duel ? WATER_ORDER : waters(g.profile), plan.water) }); else if (a === 'goal') P.setPlan({ goal: turn([1, 2, 3, 5], plan.goal) });
+      if (a === 'kind') { P.setPlan({ kind: duel ? 'fleet' : 'battle', water: WATER_ORDER.includes(plan.water) ? plan.water : 'nursery' }); } else if (a === 'water') P.setPlan({ water: turn(WATER_ORDER, plan.water) }); else if (a === 'goal') P.setPlan({ goal: turn([1, 2, 3, 5], plan.goal) });
       else if (a.startsWith('kit:')) { const s = a.slice(4); this.kit = { ...P.self.kit, [s]: turn([null, ...Object.keys(PARTS).filter((k) => PARTS[k].slot === s)], P.self.kit[s] || null) }; P.setKit(this.kit); if (!lead) this.room(a); }
     };
     const quit = () => { g.audio.play('back'); const go = () => { this.hangUp(); P.leave(); }; if (n > 1) g.menus.confirm(lead ? 'Close the game?' : 'Leave the game?', lead ? 'Everyone will be sent back to the title.' : 'Your friends can carry on without you.', lead ? 'Close it' : 'Leave', go, () => this.room()); else go(); };
-    this.screen('room', `<h2>${lead ? 'Your game' : `${P.players[0]?.name || 'Your friend'}’s game`}</h2><div class="caps">${P.players.map((p) => chip(p, p.id === P.self.id ? ' <small>you</small>' : '')).join('')}</div><p class="news">${this.note}</p><div class="set">${rows.join('')}</div><div class="hint"></div><div class="row">${lead ? `<button data-a="go" class="pri" ${n < 2 ? 'disabled' : ''}>Set off</button><button data-a="invite" ${P.full ? 'disabled' : ''}>${this.code ? 'Back to the invite' : 'Invite a friend'}</button>` : '<span class="wait">The host starts the game.</span>'}<button data-a="quit">${lead ? 'Close' : 'Leave'}</button></div>`, (a, b) => {
-      if (a === 'go') { g.audio.play('ok'); P.start({ tide: g.profile.tide, beaten: g.profile.beaten }); } else if (a === 'invite') { g.audio.play('ok'); this.invite(); } else if (a === 'quit') quit(); else change(b, 1);
+    this.screen('room', `<h2>${lead ? 'Your game' : `${P.players[0]?.name || 'Your friend'}’s game`}</h2><div class="caps">${P.players.map((p) => chip(p, p.id === P.self.id ? ' <small>you</small>' : '')).join('')}</div><p class="news">${this.note}</p><div class="set">${rows.join('')}</div><div class="hint"></div><div class="row">${lead ? `<button data-a="go" class="pri" ${n < 2 ? 'disabled' : ''}>${kept ? 'Back to your voyage' : 'Set off'}</button><button data-a="invite" ${P.full ? 'disabled' : ''}>${this.code ? 'Back to the invite' : 'Invite a friend'}</button>` : '<span class="wait">The host starts the game.</span>'}<button data-a="quit">${lead ? 'Close' : 'Leave'}</button></div>`, (a, b) => {
+      if (a === 'go') { g.audio.play('ok'); if (duel) P.start(); else if (kept) g.partySail(); else g.partyPort(); } else if (a === 'invite') { g.audio.play('ok'); this.invite(); } else if (a === 'quit') quit(); else if (a === 'cap') { g.audio.play('ok'); this.captain(); } else change(b, 1);
     }, { back: quit, focus: focus || (lead && n > 1 ? 'go' : 'invite'), adj: change, onfocus: (b) => { const h = g.menus.cur?.querySelector('.hint'); if (h) h.textContent = b.dataset.h || ''; } });
+  }
+  /** Who sails in the campaign: the captain you have there, a new one, or a copy of your own. */
+  captain(focus = 0) {
+    const g = this.g, c = g.crew, back = () => { g.audio.play('back'); this.room('cap'); }, take = (p) => { g.crew = p; g.aboard = true; g.save(); g.aboard = false; this.party?.setShip(this.ship()); this.room('cap', `Your captain for the campaign: ${this.tale(p)}.`); };
+    const swap = (p, a) => { g.audio.play('ok'); if (this.tale(c) === 'Brand new') take(p); else g.menus.confirm('Swap captains?', 'The captain you have in the campaign with friends, ship and planks and all, will be gone for good. The one you play alone is not touched.', 'Swap', () => take(p), () => this.captain(a)); };
+    this.screen('captain', `<h2>Your captain</h2><p>For the campaign with friends you have a captain of their own: <b>${this.tale(c)}</b>. Nothing you do here changes the game you play alone.</p><div class="set"><button data-a="new">Start a new captain</button><button data-a="copy">Copy the one you play alone<b>${this.tale(g.solo)}</b></button></div><div class="row"><button data-a="back" class="pri">Keep this one</button></div>`, (a) => { if (a === 'back') back(); if (a === 'new') swap(newCrewCaptain(g.solo), a); if (a === 'copy') swap(copyCaptain(g.solo), a); }, { back, focus });
   }
   async invite() {
     const g = this.g, P = this.party; if (this.code) { this.showInvite(); return; }
@@ -99,10 +108,11 @@ export class Friends {
   // ---- while playing
   pause(focus = 0) {
     const g = this.g, P = this.party, G = P.game, on = () => { g.audio.play('ok'); this.g.partyResume(); }, back = (a) => () => (P.playing ? this.pause(a) : this.room()); if (!G) return;
-    const out = () => { g.audio.play('back'); g.menus.confirm(P.host ? 'Close the game?' : 'Leave the game?', P.host ? 'This ends the game for everyone.' : G.plan.kind === 'fleet' ? 'Your friends can carry on. You leave your share of the hold behind.' : 'Your friends can carry on without you.', P.host ? 'Close it' : 'Leave', () => P.leave(), back('q')); };
-    this.screen('pause', `<h2>At sea with friends</h2><p>The sea doesn’t stop for menus.</p><div class="set"><button data-a="r">Carry on</button><button data-a="h">How to play</button><button data-a="s">Settings</button>${P.host ? '<button data-a="c">Call everyone back to the menu</button>' : ''}<button data-a="q">${P.host ? 'Close the game' : 'Leave'}</button></div>`, (a) => { if (a === 'r') on(); if (a === 'h') g.menus.how(back('h')); if (a === 's') g.menus.settings(back('s')); if (a === 'c') { g.audio.play('back'); P.stop(); } if (a === 'q') out(); }, { back: on, focus });
+    const fleet = G.plan.kind === 'fleet', kept = !fleet ? '' : g.profile.voyage ? ' Your last choice between home and the next ship is saved. Host a game to carry on from it.' : ' You have not reached a choice yet, so this voyage will not be saved.';
+    const out = () => { g.audio.play('back'); g.menus.confirm(P.host ? 'Close the game?' : 'Leave the game?', P.host ? 'This ends the game for everyone.' + kept : 'Your friends can carry on without you.' + kept, P.host ? 'Close it' : 'Leave', () => P.leave(), back('q')); };
+    this.screen('pause', `<h2>At sea with friends</h2><p>The sea doesn’t stop for menus.</p><div class="set"><button data-a="r">Carry on</button><button data-a="h">How to play</button><button data-a="s">Settings</button>${P.host ? '<button data-a="c">Call everyone back to the menu</button>' : ''}<button data-a="q">${P.host ? 'Close the game' : 'Leave'}</button></div>${fleet ? `<p class="small">${g.profile.voyage ? 'The voyage is saved at your last choice between home and the next ship.' : 'The voyage is saved each time you reach a choice between home and the next ship.'}</p>` : ''}`, (a) => { if (a === 'r') on(); if (a === 'h') g.menus.how(back('h')); if (a === 's') g.menus.settings(back('s')); if (a === 'c') { g.audio.play('back'); P.stop(); } if (a === 'q') out(); }, { back: on, focus });
   }
-  /** The last screen of a battle or a voyage. The host takes everyone back to the room. */
+  /** The last screen of a battle. The host takes everyone back to the room. */
   result(title, body, lost = false) {
     const P = this.party, done = () => { if (P.host) { this.g.audio.play('ok'); P.stop(); } else P.leave(); };
     this.screen('result', `<h2>${title}</h2>${body}<div class="row">${P.host ? '<button data-a="go" class="pri">Back to the menu, together</button>' : '<span class="wait">Waiting for the host.</span><button data-a="q">Leave</button>'}</div>`, done, { back: P.host ? done : null, guard: 1.2 }); if (lost) this.g.menus.cur.firstChild.classList.add('lost');

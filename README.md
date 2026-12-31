@@ -27,7 +27,9 @@ Up to four captains, each on their own computer with the same version of Uproll.
 3. The host pastes the reply. Repeat for each friend, then **Set off**.
 
 - **Battle:** captain against captain. The last one afloat wins the round. Everyone has the same hull and can fit any parts.
-- **Voyage together:** sail against the rivals with your own ships. The host leads. Everyone brings home every plank.
+- **Campaign:** the whole game together, from the Nursery to Madame Largo and the Long Way Round. The host leads at sea and plans the course. Everyone brings home every plank, and between voyages everyone builds on their own ship in the harbour, then presses **Ready**.
+
+For the campaign you have a second captain, saved apart from the one you play alone. Under **Your captain** you can start a new one or copy your own. The host's chart decides which waters are open, and friends who sail along get those waters too. A voyage is saved on every computer at each choice between home and the next ship, so any of you can host and carry on from there. Someone who joins while you are at sea waits in harbour and sails on the next voyage.
 
 It works on one home network or over the internet. The game goes straight between the players' computers and is encrypted. Making a code asks a public address service (Cloudflare or Google STUN) how the computer looks from outside, so a code holds your internet address: send it only to people you trust. Some work, school and phone networks block direct games.
 
@@ -45,6 +47,6 @@ It works on one home network or over the internet. The game goes straight betwee
 - `node tools/newcomer.mjs good` (or `sinker`, `runaway`, `idle`, `nobrace`, `pad`...): plays the first voyage with real key presses and prints every lesson the game gives.
 - `node tools/build.mjs --dev`, then `node tools/voyage-shots.mjs` or `node tools/scenes.mjs a`: play the real game in headless Chrome and save pictures to `shots/`.
 - `node tools/levels.mjs` measures the sound (build with `--dev` first), `node tools/drums.mjs` checks the drums against the roll.
-- `node tools/build.mjs --dev`, then `node tools/friends.mjs battle 3` or `node tools/friends.mjs fleet 2 85 nursery --end`: several copies of the real game join by code and play. `node tools/crews.mjs` tunes those fights with robots.
+- `node tools/build.mjs --dev`, then `node tools/friends.mjs battle 3` or `node tools/friends.mjs fleet 2 85 nursery --end`: several copies of the real game join by code and play. `node tools/crews.mjs` tunes those fights with robots, and `node tools/crews.mjs campaign` sails the whole campaign with one to four.
 
 See `docs/PROGRESS.md`, `docs/DECISIONS.md` and `docs/SOUND.md`.
